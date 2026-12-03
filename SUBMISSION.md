@@ -31,7 +31,7 @@ A "will it ship on time?" market on your team's GitHub milestone, priced by the 
 
 First commit, a starter template: https://github.com/mericcintosun/velmar/commit/22533f97e7ee6dbe1c040fdca568e306b1a55202 (2026-12-03 15:05 UTC); last commit before the jury fixes: https://github.com/mericcintosun/velmar/commit/bc4a9df (2026-12-03 16:55 UTC).
 
-The first commit is a starter template; Velmar's model, integrations and screens were added in the commits after it, all on 3 December 2026: the Poisson burndown model, the pm-AMM curve and trade replay, the pm-AMM devnet adapter (create, swap with a minimum output, settle, claim), the browser burner wallet flow, keyless GitHub reads and automatic resolution, the divergence chart with its crosshair and Gap view, the Velmar room registry Anchor program (written with unit tests, not deployed), and the web app. Commits were recorded in batches by the build tooling, so several share a timestamp.
+The first commit is a starter template; Velmar's model, integrations and screens were added in the commits after it, all on 3 December 2026: the Poisson burndown model, the pm-AMM curve and trade replay, the pm-AMM devnet adapter (create, swap with a minimum output, settle, claim), the browser burner wallet flow, keyless GitHub reads and automatic resolution, the divergence chart with its crosshair and Gap view, the Velmar room registry Anchor program (written with unit tests, not deployed), and the web app. Commits were created by an automated build runner that replays a per-phase commit plan (.farm-commits.json) after each build, so several share a timestamp.
 
 ## Open source components
 
