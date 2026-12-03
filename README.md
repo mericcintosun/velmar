@@ -2,7 +2,7 @@
 
 A "will it ship on time?" market for your team's GitHub milestone. The burndown sets the opening price, the team's trades correct it, and the market settles itself on Solana once the milestone closes and the market's end time arrives.
 
-> Live demo: https://velmar.vercel.app
+> Live demo: https://velmar-seven.vercel.app
 
 ## The problem
 
