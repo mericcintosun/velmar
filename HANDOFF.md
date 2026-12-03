@@ -500,3 +500,16 @@ Run the build, look at `/` at 1440 by 900 and 390 wide, try Gap and the crosshai
 8. After the redeploy, read the footer's mode sentence and make the README "What the live site runs" line match it.
 9. Two browser devnet run with `ADAPTER_MODE=real`: send each burner about 0.05 SOL (https://faucet.solana.com/ or `node scripts/demo-fund.mjs`) and mUSDC from the PREDICT faucet, then run the live devnet variant in `DEMO.md`.
 10. Report real wallet and trade counts read from the explorer, not estimated.
+
+## QA round 1 (live crawl of https://velmar-seven.vercel.app, 3 December 2026)
+
+### Fixed in code
+
+- **data, every page and room ("the live source fell back to bundled data")**: root cause was the deploy, not a failing call. `ADAPTER_MODE` defaulted to `fake` and was never set on Vercel, so the whole build ran the simulated market and the footer said every room was sample data. `lib/config.ts` and `next.config.ts` now default to `real` (opt out with `ADAPTER_MODE=fake`); `.env.example`, README, SUBMISSION, DEMO and CLAUDE.md follow. A room opened by pasting a public GitHub milestone now runs on the pm-AMM on devnet.
+- The example rooms (`tidepool-labs--harbor--14`, `fernwood-oss--loam--22`, `lanternhq--lantern--40`, ...) are fixtures with no real milestone behind them; they stay simulated in both modes. Their notice is one calm sentence (`SIMULATED_MARKET_LABEL` in `lib/market-core.ts`) plus a link to paste a real milestone (`components/room-view.tsx`). The footer sentence in `app/layout.tsx` names both paths. This notice is intentionally kept: it is true, and removing it would misstate what those rooms are. The re-crawl may still read the words "sample history" on those three room URLs; that is the honest label, not a fallback.
+- `marketLabel` no longer calls a live GitHub room an "example room" in fake mode.
+
+### QA: external findings
+
+- **proof, "bigint: Failed to load bindings, pure JS will be used"**: printed by `bigint-buffer` (a dependency of `@solana/spl-token`) when its optional native addon did not compile at `npm install` (its install script runs `node-gyp rebuild || echo`, and the runner has no build toolchain or the compile failed). Not a failed call: the pure JS path gives the same results. `scripts/proof.mjs` now captures that one warning while loading the SDK and records it as a note line in the lifecycle block instead of stderr. Every other warning still passes through.
+- **proof lifecycle (not in the crawl, same root as live trading)**: `requestAirdrop` on https://api.devnet.solana.com answers `410 Gone: The RPC faucet is closed on this cluster`. The fresh proof keypair and every new browser burner therefore start with no SOL for fees. `scripts/proof.mjs` now uses Helius devnet when `NEXT_PUBLIC_HELIUS_API_KEY` is set (the key is never printed; errors are redacted). Until a key is set on the runner and on Vercel, a burner needs SOL sent by hand (https://faucet.solana.com/ or `node scripts/demo-fund.mjs`), and the wallet panel says so in one sentence.

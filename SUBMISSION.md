@@ -20,7 +20,7 @@ A "will it ship on time?" market on your team's GitHub milestone, priced by the 
 
 **Why the pm-AMM.** A deadline market gets its information late. The pm-AMM scales liquidity with the square root of the time left, so the pool gives out less depth exactly when insiders know the most, and its end time maps directly onto the milestone's due date. Each live room is one pm-AMM market: Velmar opens it at the burndown probability through the SDK's initial price, and drives swaps, settlement and claims through it.
 
-**What the demo shows.** The live demo runs the simulated market on seed rooms, labeled on screen "Sample data, simulated market: no devnet transaction.": the hero chart, opening a room, a trade that triggers the alarm, the crosshair and Gap view, and the room settling itself after a simulated milestone close. The devnet path (burner wallets, mUSDC faucet, create, swap, settle and claim on the pm-AMM program) is in the public code and runs with ADAPTER_MODE=real.
+**What the demo shows.** The example rooms replay recorded sample history in the tab and say so on screen: the hero chart, opening a room, a trade that triggers the alarm, the crosshair and Gap view, and the room settling itself after a simulated milestone close. A room opened by pasting a public GitHub milestone runs on the devnet path (burner wallet, mUSDC faucet, create, swap, settle and claim on the pm-AMM program), which is the deployment's default mode.
 
 ## Links
 

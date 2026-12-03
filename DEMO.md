@@ -23,7 +23,7 @@ Works in both modes with no network beyond the page itself. Run `npm run demo:re
 7. **Same route:** click "Simulate: close the milestone on GitHub". The room shows "Milestone closed. Waiting for the room to notice..." and, within one 3 second poll, resolves YES by itself. Click "Claim".
 8. **`/how`** (`app/how/page.tsx`): why the pm-AMM (the price-move table shrinks as the due date nears), why Solana, and the limits we state up front.
 
-## Live devnet variant (`ADAPTER_MODE=real`)
+## Live devnet variant (`ADAPTER_MODE=real`, the default)
 
 Needs a public repository you can close a milestone in (with at least four open issues), two browser profiles, and a little devnet SOL for each burner (`node scripts/demo-fund.mjs`, see HANDOFF.md checklist). Before recording, open the room once in each profile and press "Set up the burner wallet" so the mUSDC faucet has run; the recording then shows no faucet and no signup.
 

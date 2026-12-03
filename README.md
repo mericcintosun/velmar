@@ -4,7 +4,7 @@ Velmar opens a "will it ship on time?" market on a team's GitHub milestone: the 
 
 **Live demo:** https://velmar-seven.vercel.app. Click "Open the example room", then follow the seed walkthrough in `DEMO.md` (step 5 is the crosshair and the Gap view, step 7 is the room settling itself).
 
-**What the live site runs:** on 3 December 2026 the live footer read "Sample data, simulated market: no devnet transaction." for every room, which means the deployment runs the simulated market (`ADAPTER_MODE` is not `real`). The footer names the current mode in one sentence on every page; read it there after any redeploy.
+**What the live site runs:** `ADAPTER_MODE` now defaults to `real`, so a room opened by pasting a public GitHub milestone at `/forecast` runs on the pm-AMM on Solana devnet with a burner wallet in the browser. The listed example rooms (Harbor, Loam, Lantern and the rest) have no real milestone behind them; each says so in one sentence and runs on the pm-AMM curve in the tab. The footer names the current mode on every page; read it there after any redeploy. A burner still needs a little devnet SOL for fees, because the public devnet airdrop answers 410 (see "How it works, and the status of this build" below).
 
 ## Try it in 60 seconds
 
@@ -43,29 +43,31 @@ npm test
 npm run proof
 ```
 
-Every variable in `.env.example` is optional and `ADAPTER_MODE` defaults to `fake`. `npm run dev` serves http://localhost:3000. `npm test` runs `node:test` over the pure modules (Node 22.7 or newer). `npm run proof` reads the pm-AMM program on devnet, runs the tests and tries one create and swap, and writes the results into the blocks below. `npm run seed` and `npm run demo:reset` rebuild `fixtures/seed.json` for the seed walkthrough. There is no database, so there are no migrations.
+Every variable in `.env.example` is optional and `ADAPTER_MODE` defaults to `real` (set `ADAPTER_MODE=fake` to simulate every room). `npm run dev` serves http://localhost:3000. `npm test` runs `node:test` over the pure modules (Node 22.7 or newer). `npm run proof` reads the pm-AMM program on devnet, runs the tests and tries one create and swap, and writes the results into the blocks below. `npm run seed` and `npm run demo:reset` rebuild `fixtures/seed.json` for the seed walkthrough. There is no database, so there are no migrations.
 
 ### Proof
 
 Written by `npm run proof`; it states only what it ran.
 
 <!-- PROOF:BEGIN devnet -->
-Checked 2026-12-03T16:50:26Z against https://api.devnet.solana.com by `npm run proof`.
+Checked 2026-12-03T16:55:47Z against https://api.devnet.solana.com by `npm run proof`.
 
-- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 268 ms.
-- `getSignaturesForAddress` (limit 5): 5 signatures, 64 ms, newest 4Ak2xXrQYJJ13Sc3... in slot 529089500.
+- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 261 ms.
+- `getSignaturesForAddress` (limit 5): 5 signatures, 50 ms, newest 2xLJKY7Y5N9yZEoF... in slot 529090826.
 
 This shows the pm-AMM program is live on devnet. It does not show that a Velmar market was created; that is the manual two-browser check in HANDOFF.md.
 <!-- PROOF:END devnet -->
 
 <!-- PROOF:BEGIN tests -->
-Ran 2026-12-03T16:50:27Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
+Ran 2026-12-03T16:55:47Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
 
-- 16 tests, 16 passed, 0 failed, exit code 0, 276 ms.
+- 16 tests, 16 passed, 0 failed, exit code 0, 280 ms.
 <!-- PROOF:END tests -->
 
 <!-- PROOF:BEGIN lifecycle -->
-Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T16:50:27Z, 454 ms).
+Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T16:55:48Z, 496 ms, RPC: https://api.devnet.solana.com).
+
+Note: bigint-buffer's optional native addon was not compiled on this machine, so its pure JS path was used; results are the same.
 <!-- PROOF:END lifecycle -->
 
 ## Addresses
@@ -101,7 +103,7 @@ A deadline market gets its information late: the last two days decide most miles
 
 Paste a milestone link. Velmar reads the milestone and its issues from the public GitHub API in the browser (no key), fits a closure rate, lambda, to the closed issues' `closed_at` times, and takes the Poisson probability that all N open issues close before `due_on`. On the seed room Harbor v2.4.0 that is 14 closed, 8 open and 9.3 days left. That probability opens a pm-AMM market. Teammates open the invite link and buy YES or NO in trades of up to 50 mUSDC. When the team price and the burndown drift 15 points apart, the room raises an alarm.
 
-With `ADAPTER_MODE=real`, rooms for a live GitHub milestone run on the pm-AMM program on Solana devnet: opening the market, swaps, settlement and claims are devnet transactions signed by a burner keypair kept in the browser's localStorage, funded with mUSDC from PREDICT's devnet faucet (through `POST /api/faucet`) and with SOL from one devnet airdrop attempt. The lifecycle proof above saw the public devnet airdrop refused, so a burner may need SOL sent to it (`node scripts/demo-fund.mjs <funder-keypair.json> <burner address>`, or https://faucet.solana.com/). Opening a market and every trade ask for an in-app Confirm first. The market address travels in the room link (`?m=`), and prices, balances and settled status are read from the chain every 5 seconds while the tab is visible. The creator's tab settles the market by itself once GitHub reports the outcome and the market's end time has passed; nobody presses a settle button.
+With `ADAPTER_MODE=real` (the default), rooms for a live GitHub milestone run on the pm-AMM program on Solana devnet: opening the market, swaps, settlement and claims are devnet transactions signed by a burner keypair kept in the browser's localStorage, funded with mUSDC from PREDICT's devnet faucet (through `POST /api/faucet`) and with SOL from one devnet airdrop attempt. The lifecycle proof above saw the public devnet airdrop refused, so a burner may need SOL sent to it (`node scripts/demo-fund.mjs <funder-keypair.json> <burner address>`, or https://faucet.solana.com/). Opening a market and every trade ask for an in-app Confirm first. The market address travels in the room link (`?m=`), and prices, balances and settled status are read from the chain every 5 seconds while the tab is visible. The creator's tab settles the market by itself once GitHub reports the outcome and the market's end time has passed; nobody presses a settle button.
 
 Each live trade is quoted from the market's own reserves (`quoteChain` in `lib/adapter/pm-amm-client.ts`), and the swap refuses to fill below the larger of 95% of the amount and 95% of that quote. The reserves' fixed-point scale is not documented by the SDK, so a quote is used only if it passes two guards; otherwise the floor applies and the screen says so. The browser flow is written against `@pm-amm/sdk` 0.2.0 as installed and has not yet been run against devnet; HANDOFF.md lists the manual check.
 
