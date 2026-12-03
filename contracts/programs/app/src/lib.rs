@@ -33,6 +33,14 @@ pub mod velmar {
         room.outcome_yes = false;
         room.closed_ts = 0;
         room.bump = ctx.bumps.room;
+
+        emit!(RoomOpened {
+            room: room.key(),
+            creator: room.creator,
+            market,
+            due_ts,
+            model_bps,
+        });
         Ok(())
     }
 
@@ -50,8 +58,32 @@ pub mod velmar {
         room.resolved = true;
         room.outcome_yes = outcome_yes;
         room.closed_ts = closed_ts;
+
+        emit!(OutcomeRecorded {
+            room: room.key(),
+            outcome_yes,
+            closed_ts,
+        });
         Ok(())
     }
+}
+
+/// Emitted by open_room: the room is opened for a milestone and linked to its pm-AMM market.
+#[event]
+pub struct RoomOpened {
+    pub room: Pubkey,
+    pub creator: Pubkey,
+    pub market: Pubkey,
+    pub due_ts: i64,
+    pub model_bps: u16,
+}
+
+/// Emitted by record_outcome: the GitHub outcome is recorded for the room.
+#[event]
+pub struct OutcomeRecorded {
+    pub room: Pubkey,
+    pub outcome_yes: bool,
+    pub closed_ts: i64,
 }
 
 // PDA seeds: ["room", milestone_key]

@@ -26,6 +26,17 @@ explorer link.
 | `open_room(milestone_key, market, due_ts, model_bps)` | creator | Creates PDA `["room", milestone_key]`, stores the pm-AMM market, due date and opening model price |
 | `record_outcome(outcome_yes, closed_ts)` | creator | Writes the GitHub outcome once. YES needs `closed_ts <= due_ts`, NO needs the due date passed |
 
+## Events
+
+| Event | Emitted by | Fields |
+| --- | --- | --- |
+| `RoomOpened` | `open_room` | `room`, `creator`, `market`, `due_ts`, `model_bps` |
+| `OutcomeRecorded` | `record_outcome` | `room`, `outcome_yes`, `closed_ts` |
+
+They match the "room is opened" and "outcome is recorded" steps in `DEMO.md`, so an
+indexer (or the room page, through Helius) can follow a room without polling its
+account. The account layout is unchanged; `readRoomRecord` keeps working.
+
 `milestone_key` is `sha256("owner/repo#number")`, computed in the browser by
 `milestoneKey()` in `lib/solana.ts`.
 
