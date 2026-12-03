@@ -87,7 +87,7 @@ Mocked (each one method in `lib/adapter/fake.ts`, marked `TODO: swap mock for ..
 ### Kit status (K5 dataviz)
 
 - Shipped: signature 1, the hero chart drawn from seed data with d3 scales and shapes, entering by `pathLength` line draw, on `/` (band 2). The room buttons redraw it for Harbor, Loam and Quill.
-- Remaining: signature 2, a hover crosshair on `DivergenceChart` that rewrites a sentence ("on Dec 1 the burndown said 48% and the team 39%").
+- Shipped (Phase 4): signature 2, the crosshair scrubber on `DivergenceChart` in rooms (pointer and range input), rewriting "On <date> the burndown said X% and the team Y%: a Z point gap." and naming the first break.
 - Remaining: signature 3, an animated switch between "probability" and "open issues left" views of the same room, with interpolated shapes.
 
 ### One-mark proof (app/layout.tsx)
@@ -98,6 +98,98 @@ Mocked (each one method in `lib/adapter/fake.ts`, marked `TODO: swap mock for ..
   Velmar
 </Link>
 ```
+
+## Phase 4 (pm-AMM depth, the break-away scrubber, phone-ready demo path, security pass)
+
+### Goal
+
+Quote live swaps from the market's own depth, ship kit signature 2 ("when did the team break away"), make the demo path usable on a phone, add share metadata and bounty docs, and run the contract, wallet and web security pass.
+
+### Status
+
+Written by reading and editing files only. Nothing was installed, built, run, tested or sent to devnet in this session. All six slices are written; nothing was cut.
+
+- S1: `quoteChain` in `lib/adapter/pm-amm-client.ts`; `swapMinOut` in `lib/market-core.ts`; `real.ts` `executeSwap` sets `minOut = max(95% of amount, 95% of the chain quote)`; new adapter method `quoteChain` (fake returns null); the room shows the chain estimate when both sides pass the guards, else the old local-liquidity sentence.
+- S2: `lib/divergence-read.ts` (`pointAt`, `firstBreak`, `daysBefore`); `DivergenceChart` gets a `scrub` prop (rooms only; the landing chart does not pass it, so signature 1 and its single sentence are unchanged): crosshair with two markers moved by pointer (`d3.bisector(...).center`) and by a 44px range input, an `aria-live` sentence, the break line, a "first break" marker in the accent token with a Motion ring (not under reduced motion). DEMO seed step 5 and live step 4 added.
+- S3: `main-nav.tsx` below-md disclosure; button sizes and input at 44px; text links on the demo path `min-h-11`; new `components/address-chip.tsx` used for the market, the market creator, the burner (`WalletNote`), the pm-AMM program (room, `/how`, devnet probe, Confirm step, Claim, footer) and the mUSDC mint (footer).
+- S4: root metadata (title, template, description of 140 characters, `metadataBase`, `openGraph`, `twitter.card`); README bounty table and quotes; Helius line; `.farm-live.json` optional env; `DELIVERY.md`; honesty fix on the 100 mUSDC start balance (README, `/how`, landing); landing band 3 names engineering managers and open source maintainers.
+- S5: `outcome_allowed` in `lib.rs` with ten unit tests; `open_room` comment; `contracts/README.md` trust model.
+- S6: Confirm sentences name the program, open-market Confirm discloses automatic settlement, Claim has its sentence, market creator line, footer "About and security", `rel="noopener noreferrer"` everywhere, workspace form names api.github.com, `SECURITY.md`.
+
+### Decisions
+
+- **Chain quote units.** Confirmed from the shipped `math.js`: `estimateSwapOutput` output for a buy is the full share count (`amountIn + reserve before - reserve after`, the minted pair plus the swap leg), and `llms.txt` says it is fee-unaware. `lEff` is not stored; it follows from the reserves alone (`y = lEff (uΦ(u) + φ(u))`, u from the same bisection the price uses), so no time unit is guessed. The collateral docs confirm YES/NO mints share the collateral's decimals. NOT confirmed: the reserves' fixed-point scale. The code reads them with the SDK's `i80f48ToNumber` (scale 2^48, micro-units, the format the SDK documents for `lZero`), then applies two guards before the quote may raise `minOut`: max(reserves) must fit inside the market vault's mUSDC balance, and shares must lie between the net amount and net amount / price. If the true scale is plain micro-units, the depth reads tiny and the quote is about the net amount, which is below the 95% floor; if it is larger than 2^48, the vault guard rejects it. Either way a wrong scale cannot raise `minOut`. Depth is scaled by `sqrt((end - now - 30 s) / (end - lastAccrualTs))` because L_eff decays between the last accrual and the swap.
+- `explorerUrl` moved to `lib/config.ts` (re-exported from `lib/solana.ts`) so `AddressChip` in the shared footer does not pull web3.js into every page.
+- The scrubber names a time instead of a day when the team line spans under two days (short demo markets).
+- `firstBreak` uses the alarm's own comparison (`>=` ALARM_GAP), so whenever the alarm is on for the latest point the break line has a date. That is why the seed walkthrough's step 4 (alarm on after the 20 mUSDC NO buy) guarantees step 5 shows a break date. Whether the break date is the step 4 trade or an earlier seed trade was not computed (no commands); DEMO.md says "<date>" and names no number.
+- Contract: `ClosedInFuture`, `ClosedOnTime` and `BadCloseTime` are appended to `VelmarError`, so the existing error code numbers do not move. A NO outcome now also needs no close on or before the due date (it used to accept NO with an on-time close once the due date passed).
+- No new dependency, route or env variable name. `NEXT_PUBLIC_HELIUS_API_KEY` was already in `.env.example`.
+
+### Parked findings
+
+| Severity | Finding | Shortest fix path |
+| --- | --- | --- |
+| medium | `open_room` is permissionless and its PDA is seeded by `milestone_key` alone: a stranger can register a team's milestone first and own its record. | Add `creator.key()` to the seeds in `OpenRoom` and `RecordOutcome`, and to the PDA derivation in `readRoomRecord` (`lib/solana.ts`). Changes the PDA, so it needs approval (ask-first rule). |
+| medium | A room link's `?m=` is trusted once mint and end time match: anyone can open a market, send its link, and settle it as they like. Now visible on screen ("Market creator, the only wallet that can settle it:" plus "this browser" / "not this browser"). | The real binding is the registry record: deploy the Velmar program, call `open_room` with the market, and have the room accept `?m=` only when the record's market and creator match. |
+| medium | The chain quote's reserve scale (I80F48) is inferred, not documented. Guarded so it can only fall back to the floor. | Read one live market's raw `reserveYes`, `reserveNo`, `lZero` next to its vault balance during the first live run; if raw values are plain micro-units, drop `i80f48ToNumber` in `quoteChain`. |
+| low | `/api/faucet` asks PREDICT's faucet for mUSDC for any address a caller sends. The faucet's own hourly limit per wallet is the backstop. | Require a signed nonce from the burner, or rate-limit per IP in the route. |
+| low | The burner secret sits unencrypted in localStorage (devnet only, said on screen in the wallet note and in `SECURITY.md`). | Acceptable for devnet play money; a mainnet version needs a real wallet. |
+
+### Token flow (Velmar program, `contracts/`)
+
+- Deposits: none. The program holds no funds and has no token accounts.
+- Withdrawals: none.
+- `transferFrom` or any token transfer: none.
+- Reentrancy, approvals, return values and a pause switch have no surface: no CPI, no token program call. The program is not deployed, so there is no redeploy.
+
+### Clean fronts (greps run with the Grep tool in this session)
+
+- `window.solana|signMessage|wallet-adapter|eth_requestAccounts|eth_sign|personal_sign` in `app/ components/ lib/ scripts/`: no hits. There is no browser wallet extension in this app; the signer is a devnet burner.
+- `approve|Approve|delegate` in `node_modules/@pm-amm/sdk/dist/index.js`: no hits.
+- Auto-actions: `requestAirdrop` is only reached through `fundWallet` without `readOnly`, which only `useBurnerWallet().setup` calls, from the "Set up the burner wallet" click. The mount effects call `fundWallet({ readOnly: true })` (live) or the fake adapter (seed and simulated). The one automatic send is settlement by the creator's tab after the market end, now disclosed in the open-market Confirm step.
+- `target="_blank"`: every hit carries `rel="noopener noreferrer"` (room view, wallet panel, devnet probe, address chip, footer).
+- `http://`: only `http://localhost:3000` in docs and SVG `xmlns` attributes. `sk-`, `PRIVATE_KEY`, 64-hex strings: no hits outside `node_modules`.
+- `NEXT_PUBLIC_` values: the Helius key (public by design, restrict it to the domain), the Velmar program id, brand file names. All public.
+- Tripwire hex lists, `fade-up|float-y|glow-pulse|caret-blink|pulse-dot|--delay|--d:|backdrop-blur|/85`, `console.log`, `useSearchParams`, `d3.select` in `app/ components/ lib/ public/`: no hits. Raw hex in `.ts`/`.tsx` only in `lib/og-tokens.ts`.
+- Em dash, en dash and double hyphen in the edited code and docs: no hits.
+
+### Wallet scanner
+
+No extension connect, sign or approve exists, so no wallet-scanner warning is expected. Unverified until a human opens the live URL with a wallet extension installed. If one appears, record it under "Note for the builder's demo video".
+
+### Failed attempts
+
+None run (no commands available in this session).
+
+### Files changed
+
+New: `lib/divergence-read.ts`, `components/address-chip.tsx`, `DELIVERY.md`, `SECURITY.md`.
+
+Changed: `lib/adapter/pm-amm-client.ts`, `lib/adapter/real.ts`, `lib/adapter/fake.ts`, `lib/types.ts`, `lib/market-core.ts`, `lib/config.ts`, `lib/solana.ts`, `components/divergence-chart.tsx`, `components/room-view.tsx`, `components/main-nav.tsx`, `components/ui/button.tsx`, `components/ui/input.tsx`, `components/wallet-panel.tsx`, `components/forecast-workspace.tsx`, `components/devnet-probe.tsx`, `app/layout.tsx`, `app/page.tsx`, `app/how/page.tsx`, `app/error.tsx`, `app/forecast/[id]/page.tsx`, `tests/core.test.mjs`, `contracts/programs/app/src/lib.rs`, `contracts/README.md`, `.farm-live.json`, `README.md`, `DEMO.md`, `CLAUDE.md`, `HANDOFF.md`, `.farm-commits.json`.
+
+### Commands run
+
+None.
+
+### Open questions
+
+1. Reserve scale for `quoteChain` (see Parked findings).
+2. `winningSide` encoding, still from Phase 3.
+3. Whether the break date in seed step 5 is the step 4 trade or an earlier seed point: read it off the screen on the first run.
+
+### Manual checklist (human)
+
+1. `npm install`, `npm run build` (zero TypeScript errors), `npm test` (new cases: `swapMinOut`, `pointAt`, `firstBreak`, `daysBefore`), `npm run proof`.
+2. `cd contracts && cargo test` (ten `outcome_allowed` tests).
+3. Seed walkthrough on the live URL in a private window, no console errors, at 360, 768 and 1280px: no horizontal page scroll, the Menu button opens and closes, the scrubber works by drag and by the slider on touch, step 5 shows a break date.
+4. View source on `/`: absolute `og:image` URL that loads; Lighthouse performance and accessibility 80 or above; https only.
+5. Fresh browser profile: no wallet popup, nothing sent before a click.
+6. One live devnet run (about 0.2 devnet SOL first, `node scripts/demo-fund.mjs`): check that the room shows "Estimate from this market's own reserves" (the chain quote passed its guards) and that a 20 mUSDC swap fills; note the raw reserves and vault balance for open question 1; check the settled side on the explorer.
+7. Repeat the tripwire greps; do the actions in `DELIVERY.md` at submission time.
+
+### Next best step
+
+Run the manual checklist, then kit signature 3 (probability / open issues switch) in Phase 5.
 
 ## Phase 3 (the whole demo path on real data)
 

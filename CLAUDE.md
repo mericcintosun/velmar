@@ -5,7 +5,8 @@
 - `npm run dev`: local server at http://localhost:3000
 - `npm run build`: production build (must stay green, TypeScript strict)
 - `npm run seed`: writes `fixtures/seed.json` from `lib/data/seed.ts` (Node 22.6 or newer)
-- `npm test`: `node:test` over `lib/market-core.ts`, `lib/market-history.ts` and `outcomeFor` (Node 22.7 or newer)
+- `npm test`: `node:test` over `lib/market-core.ts`, `lib/market-history.ts`, `lib/divergence-read.ts` and `outcomeFor` (Node 22.7 or newer)
+- `cd contracts && cargo test`: unit tests for `outcome_allowed` in the Anchor program
 - `npm run proof`: devnet program read, the test run and a create plus swap lifecycle, written into the README PROOF blocks (always exits 0, 60 s cap on the lifecycle)
 - `npm run demo:reset`: `npm run seed`, then prints what resets (seed rooms) and what does not (devnet markets, burner keys, GitHub state)
 - `node scripts/demo-fund.mjs <funder-keypair.json> <burner address> [...]`: 0.05 devnet SOL to each burner, devnet only
@@ -24,7 +25,9 @@
 - `lib/store.ts` is the only wrapper for market history and per-room memory. Components never touch `localStorage` or the history RPC calls directly.
 - Every write goes through `runOnce` in `lib/write-guard.ts` (`open:<room>`, `swap:<market>`, `claim:<market>`, `settle:<market>`). Live trades and market opening need the inline Confirm step; settlement never asks.
 - Room data enters through `useRoomData` (`components/use-room-data.ts`); the wallet state machine is `useBurnerWallet` in `components/wallet-panel.tsx`.
-- Files loaded by `node --experimental-strip-types` (`lib/market-core.ts`, `lib/market-history.ts`, `lib/github.ts`, `lib/data/seed.ts`) have no `@/` runtime imports; type-only imports are fine.
+- Files loaded by `node --experimental-strip-types` (`lib/market-core.ts`, `lib/market-history.ts`, `lib/divergence-read.ts`, `lib/github.ts`, `lib/data/seed.ts`) have no `@/` runtime imports; type-only imports are fine.
+- Every button size, input and text link on the demo path is at least 44px tall (`min-h-11`). Long addresses go through `components/address-chip.tsx` (truncated, full value in `title`, copy, explorer link). `explorerUrl` lives in `lib/config.ts` so light client components link without loading web3.js.
+- Every `target="_blank"` carries `rel="noopener noreferrer"`. Every transaction the burner sends has one sentence before it naming the action, the amount and the pm-AMM program; the swap's `minOut` comes from `swapMinOut` in `lib/market-core.ts`.
 - The pm-AMM swap emits no event; fills are read from token balance changes (`lib/market-history.ts`). A market lasts 5 minutes to 30 days; settlement is authority-only and only after the end.
 
 ## Never touch
