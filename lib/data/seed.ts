@@ -141,7 +141,7 @@ export const rooms: Room[] = [
       { number: 522, title: "Bloom filter false positive rate above spec", assignee: "mei.t" },
       { number: 523, title: "Crash recovery test matrix", assignee: "rafael.o" },
       { number: 528, title: "Tuning guide for 0.9", assignee: null },
-      { number: 529, title: "Benchmark harness for range scans", assignee: "kofi.a" },
+      { number: 529, title: "Benchmark suite for range scans", assignee: "kofi.a" },
       { number: 530, title: "Remove the deprecated v1 manifest reader", assignee: "mei.t" },
       { number: 531, title: "Checksum mismatch on ARM builds", assignee: null },
       { number: 532, title: "0.9 release notes", assignee: null },

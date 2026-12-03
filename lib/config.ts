@@ -36,8 +36,14 @@ export const SOLANA_FAUCET_URL = "https://faucet.solana.com/";
 /** Below this the burner cannot pay fees and rent for a market: ask for an airdrop once. */
 export const MIN_SOL_LAMPORTS = 20_000_000; // 0.02 SOL
 export const AIRDROP_LAMPORTS = 500_000_000; // 0.5 SOL, one attempt only
-/** Priority fee for the pm-AMM transactions, in micro-lamports per compute unit. */
-export const PRIORITY_FEE_MICROLAMPORTS = 10_000;
+/**
+ * Devnet's genesis hash. An RPC that answers getGenesisHash with anything else is the wrong
+ * network (wallet state "wrong-network").
+ */
+export const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrAYG";
+
+// No priority fee: @pm-amm/sdk's send.* adds the compute budget and token accounts itself
+// and documents no priority fee option, so Velmar passes none.
 
 /** Liquidity the room creator puts into a new market, in human mUSDC. */
 export const MARKET_LIQUIDITY_USDC = 50;
@@ -50,21 +56,32 @@ export const OUTBOUND_RETRIES = 1;
 
 // ---- Market timing ----
 
-/** The pm-AMM rejects markets shorter than this. */
+/** The pm-AMM rejects markets shorter than this (InvalidMarketDuration). */
 export const MIN_MARKET_SECONDS = 300;
+/** The pm-AMM rejects markets longer than this: 30 days (InvalidMarketDuration). */
+export const MAX_MARKET_SECONDS = 30 * 86_400;
 /** "Short demo market" checkbox: the market ends this many seconds after it opens. */
 export const DEMO_MARKET_SECONDS = 360;
-/** Real rooms re-read the market account this often while the tab is visible. */
+/** Real rooms re-read the market account (and its history) this often while the tab is visible. */
 export const MARKET_POLL_MS = 5_000;
-/** Live rooms read GitHub once a minute (keyless limit 60 an hour), every 10 s near the end. */
+/** Team price history: how many of the market's latest signatures are read, and how many parsed at once. */
+export const HISTORY_SIGNATURE_LIMIT = 50;
+export const HISTORY_CONCURRENCY = 4;
+
+/**
+ * GitHub keyless budget: 60 requests an hour per IP, shared by every tab on that IP.
+ * Every live room checks once a minute. The creator's tab on a short demo market checks
+ * every 20 s, and the creator's tab checks every 10 s only in the last 2 minutes.
+ * A check is one request; a changed issue count adds two (the issue list re-read).
+ */
 export const GITHUB_POLL_MS = 60_000;
+export const GITHUB_DEMO_CREATOR_POLL_MS = 20_000;
 export const GITHUB_FINAL_POLL_MS = 10_000;
 export const GITHUB_FINAL_WINDOW_MS = 120_000;
 
 /**
- * Research says the pm-AMM creator can settle only once end_ts has passed. Not verified
- * against the IDL in this build (the SDK was not installed), so Velmar never sends a
- * settlement before end_ts. See HANDOFF.md, Open questions.
+ * resolveMarket is authority-only and the program accepts it only after expiry (end_ts),
+ * so Velmar never sends a settlement before end_ts.
  */
 export const SETTLE_ONLY_AFTER_END = true;
 

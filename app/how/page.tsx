@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { getAdapter } from "@/lib/adapter";
+import { GITHUB_DEMO_CREATOR_POLL_MS, GITHUB_FINAL_POLL_MS, GITHUB_POLL_MS } from "@/lib/config";
 import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
 import { fmtDay, modelAt, pct } from "@/lib/model";
 import { LIVE_MARKET_LABEL, SIMULATED_MARKET_LABEL } from "@/lib/market-core";
@@ -160,8 +161,10 @@ export default async function HowPage() {
           )}
           <Disclosure summary="GitHub's keyless limit is 60 requests an hour">
             <p>
-              Reading a milestone costs two requests. A live room polls once a minute while the tab is visible, which fits the limit with
-              room to spare. Seed rooms never call GitHub.
+              Reading a milestone costs two requests, and a check costs one. A live room checks every {GITHUB_POLL_MS / 1000} seconds while
+              the tab is visible. Only the creator&apos;s tab goes faster: every {GITHUB_DEMO_CREATOR_POLL_MS / 1000} seconds on a short demo
+              market, every {GITHUB_FINAL_POLL_MS / 1000} seconds in the last two minutes. The issue list is read again only when
+              GitHub&apos;s issue counts change. Seed rooms never call GitHub.
             </p>
           </Disclosure>
         </div>

@@ -10,12 +10,13 @@ import { fakeAdapter } from "@/lib/adapter/fake";
 import {
   DEMO_MARKET_SECONDS,
   MARKET_LIQUIDITY_USDC,
+  MAX_MARKET_SECONDS,
   MIN_MARKET_SECONDS,
   MUSDC_DECIMALS,
   SETTLE_ONLY_AFTER_END,
   logStep,
 } from "@/lib/config";
-import { getRoom as findSeedRoom } from "@/lib/data/seed";
+import { FEATURED_ROOM_ID, getRoom as findSeedRoom } from "@/lib/data/seed";
 import { AppError, toVelmarError } from "@/lib/errors";
 import { checkResolution as checkGithubResolution, parseRoomId } from "@/lib/github";
 import { canSettleNow, toRawUnits, winningShares } from "@/lib/market-core";
@@ -38,6 +39,12 @@ import type {
 
 /** Share of the quoted minimum we accept: a buy of N mUSDC always returns at least ~N shares below a price of 1. */
 const MIN_OUT_SHARE = 0.95;
+
+/**
+ * Where every live-path failure points: the featured seed room, which runs on the simulated
+ * market and says so. Never a faked devnet transaction for a live room.
+ */
+export const FALLBACK_ROOM_HREF = `/forecast/${FEATURED_ROOM_ID}`;
 
 const isSeed = (roomId: string) => findSeedRoom(roomId) !== undefined;
 
@@ -70,11 +77,13 @@ function rethrow(step: string, t0: number, e: unknown): never {
 }
 
 async function postFaucet(wallet: string): Promise<{ ok: true } | { ok: false; hint: string }> {
+  // Same key for the whole hour: a repeat inside the hour gets the first answer back.
+  const idempotencyKey = `${wallet}:${new Date().toISOString().slice(0, 13)}`;
   try {
     const res = await fetch("/api/faucet", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ wallet }),
+      body: JSON.stringify({ wallet, idempotencyKey }),
     });
     const body: unknown = await res.json();
     if (body && typeof body === "object" && "ok" in body && body.ok === true) return { ok: true };
@@ -97,12 +106,23 @@ export const realAdapter: VelmarAdapter = {
     return fakeAdapter.getRoom(id);
   },
 
+  async walletAddress(args): Promise<string | null> {
+    if (isSeed(args.roomId) || typeof window === "undefined") return null;
+    const burner = await import("@/lib/burner");
+    return burner.burnerAddress();
+  },
+
   async fundWallet(args): Promise<FundedWallet> {
     if (!args?.roomId || isSeed(args.roomId)) return fakeAdapter.fundWallet(args);
     const t0 = Date.now();
     const { burner, solana } = await chain();
     try {
       const conn = solana.connection();
+      if (args.readOnly) {
+        // Balances only: no airdrop, no faucet. Used to tell "never funded" from "ready".
+        const b = await burner.readBurnerBalances(conn);
+        return { address: b.address, balance: b.usdc, sol: b.sol, needsSol: false, hint: null, simulated: false };
+      }
       const sol = await burner.ensureSol(conn);
       let b = await burner.readBurnerBalances(conn);
       let hint: string | null = null;
@@ -136,6 +156,12 @@ export const realAdapter: VelmarAdapter = {
       throw new AppError(
         "invalid_input",
         `The market would end in under ${MIN_MARKET_SECONDS / 60} minutes. Pick a later due date, or the ${DEMO_MARKET_SECONDS / 60} minute demo market.`
+      );
+    }
+    if (args.endTs - nowSec > MAX_MARKET_SECONDS) {
+      throw new AppError(
+        "invalid_input",
+        `The pm-AMM caps a market at ${MAX_MARKET_SECONDS / 86_400} days. Tick the ${DEMO_MARKET_SECONDS / 60} minute short demo market instead.`
       );
     }
     const t0 = Date.now();

@@ -58,7 +58,13 @@ export const fakeAdapter: VelmarAdapter = {
     return findSeedRoom(id) ?? null;
   },
 
-  async fundWallet(args?: { roomId?: string }): Promise<FundedWallet> {
+  async walletAddress(args: { roomId: string }): Promise<string | null> {
+    // Simulated wallets have no keypair, so no address can be the market authority.
+    void args;
+    return null;
+  },
+
+  async fundWallet(args?: { roomId?: string; readOnly?: boolean }): Promise<FundedWallet> {
     // Simulated: a fixed local label, not a keypair, and no faucet call. The real burner
     // and faucet live in lib/burner.ts and app/api/faucet (real adapter, live rooms).
     void args;

@@ -18,16 +18,32 @@ export function priceToBps(p: number): number {
   return Math.round(clampProbability(p) * 10_000);
 }
 
-export type MarketEnd = { ok: true; endTs: number; demo: boolean } | { ok: false; secondsAhead: number; minSeconds: number };
+export type MarketEnd =
+  | { ok: true; endTs: number; demo: boolean }
+  | { ok: false; reason: "too-soon"; secondsAhead: number; minSeconds: number }
+  | { ok: false; reason: "too-long"; secondsAhead: number; maxSeconds: number };
 
 /**
  * The market's end time in unix seconds: the milestone's due date, or now + demoSeconds for
- * a short demo market. Rejected when it is less than minSeconds ahead.
+ * a short demo market. Rejected when it is less than minSeconds ahead ("too-soon") or more
+ * than maxSeconds ahead ("too-long": the pm-AMM caps a market at 30 days).
  */
-export function marketEndTs(args: { dueOnIso: string; nowSec: number; demo: boolean; demoSeconds: number; minSeconds: number }): MarketEnd {
+export function marketEndTs(args: {
+  dueOnIso: string;
+  nowSec: number;
+  demo: boolean;
+  demoSeconds: number;
+  minSeconds: number;
+  maxSeconds?: number;
+}): MarketEnd {
   const endTs = args.demo ? Math.floor(args.nowSec) + args.demoSeconds : Math.floor(Date.parse(args.dueOnIso) / 1000);
   const secondsAhead = endTs - Math.floor(args.nowSec);
-  if (!Number.isFinite(endTs) || secondsAhead < args.minSeconds) return { ok: false, secondsAhead, minSeconds: args.minSeconds };
+  if (!Number.isFinite(endTs) || secondsAhead < args.minSeconds) {
+    return { ok: false, reason: "too-soon", secondsAhead, minSeconds: args.minSeconds };
+  }
+  if (args.maxSeconds !== undefined && secondsAhead > args.maxSeconds) {
+    return { ok: false, reason: "too-long", secondsAhead, maxSeconds: args.maxSeconds };
+  }
   return { ok: true, endTs, demo: args.demo };
 }
 
@@ -71,8 +87,25 @@ export function canSettleNow(nowSec: number, endTs: number, onlyAfterEnd: boolea
   return !onlyAfterEnd || nowSec >= endTs;
 }
 
-/** GitHub poll interval: the base rate, faster inside the final window before the end. */
-export function githubPollMs(nowMs: number, endMs: number, baseMs: number, finalMs: number, windowMs: number): number {
-  const left = endMs - nowMs;
-  return left <= windowMs ? finalMs : baseMs;
+/**
+ * GitHub poll interval for a live room. Every tab: baseMs. The creator's tab (the one that
+ * settles): demoCreatorMs on a short demo market, and finalMs inside the final window before
+ * the end. Other tabs read the settlement from the chain, so they stay at baseMs.
+ */
+export function githubPollMs(args: {
+  nowMs: number;
+  endMs: number | null;
+  creator: boolean;
+  demo: boolean;
+  baseMs: number;
+  demoCreatorMs: number;
+  finalMs: number;
+  windowMs: number;
+}): number {
+  if (!args.creator) return args.baseMs;
+  if (args.endMs !== null) {
+    const left = args.endMs - args.nowMs;
+    if (left <= args.windowMs) return args.finalMs;
+  }
+  return args.demo ? args.demoCreatorMs : args.baseMs;
 }

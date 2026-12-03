@@ -10,7 +10,16 @@ const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 export const roomIdSchema = z.string().regex(ROOM_ID, "Room ids look like owner--repo--number.");
 export const base58AddressSchema = z.string().regex(BASE58, "A Solana address is 32 to 44 base58 characters.");
 
-export const faucetBodySchema = z.object({ wallet: base58AddressSchema }).strict();
+/**
+ * idempotencyKey: the client sends `<wallet>:<UTC hour>`, so a repeat inside the hour gets
+ * the first answer back instead of a second faucet request.
+ */
+export const faucetBodySchema = z
+  .object({
+    wallet: base58AddressSchema,
+    idempotencyKey: z.string().min(8).max(120).regex(/^[\w:.-]+$/, "idempotencyKey: letters, digits, ':', '.', '-' only.").optional(),
+  })
+  .strict();
 
 export const marketBodySchema = z.object({ roomId: roomIdSchema.optional() }).strict();
 
