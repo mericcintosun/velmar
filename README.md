@@ -43,29 +43,29 @@ npm test
 npm run proof
 ```
 
-Every variable in `.env.example` is optional and `ADAPTER_MODE` defaults to `real` (set `ADAPTER_MODE=fake` to simulate every room). `npm run dev` serves http://localhost:3000. `npm test` runs `node:test` over the pure modules (Node 22.7 or newer). `npm run proof` reads the pm-AMM program on devnet, runs the tests and tries one create and swap, and writes the results into the blocks below. `npm run seed` and `npm run demo:reset` rebuild `fixtures/seed.json` for the seed walkthrough. There is no database, so there are no migrations.
+Every variable in `.env.example` is optional and `ADAPTER_MODE` defaults to `real` (set `ADAPTER_MODE=fake` to simulate every room). `npm run dev` serves http://localhost:3000. `npm test` runs `node:test` over the pure modules (Node 22.7 or newer). `npm run proof` reads the pm-AMM program on devnet, runs the tests and tries one create, swap, resolve and claim (set `PROOF_FUNDER_KEYPAIR` to a local devnet keypair file holding at least 0.2 SOL, because the public airdrop answers 410; allow about 9 minutes), and writes the results into the blocks below. `npm run seed` and `npm run demo:reset` rebuild `fixtures/seed.json` for the seed walkthrough. There is no database, so there are no migrations.
 
 ### Proof
 
 Written by `npm run proof`; it states only what it ran.
 
 <!-- PROOF:BEGIN devnet -->
-Checked 2026-12-03T16:55:47Z against https://api.devnet.solana.com by `npm run proof`.
+Checked 2026-12-03T17:09:14Z against https://api.devnet.solana.com by `npm run proof`.
 
-- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 261 ms.
-- `getSignaturesForAddress` (limit 5): 5 signatures, 50 ms, newest 2xLJKY7Y5N9yZEoF... in slot 529090826.
+- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 254 ms.
+- `getSignaturesForAddress` (limit 5): 5 signatures, 50 ms, newest 61DdpuZ9ju7J8sUs... in slot 529094139.
 
-This shows the pm-AMM program is live on devnet. It does not show that a Velmar market was created; that is the manual two-browser check in HANDOFF.md.
+This shows the pm-AMM program is live on devnet. It does not show that a Velmar market was created; that is the lifecycle block below and the manual two-browser check in HANDOFF.md.
 <!-- PROOF:END devnet -->
 
 <!-- PROOF:BEGIN tests -->
-Ran 2026-12-03T16:55:47Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
+Ran 2026-12-03T17:09:14Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
 
-- 16 tests, 16 passed, 0 failed, exit code 0, 280 ms.
+- 16 tests, 16 passed, 0 failed, exit code 0, 292 ms.
 <!-- PROOF:END tests -->
 
 <!-- PROOF:BEGIN lifecycle -->
-Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T16:55:48Z, 496 ms, RPC: https://api.devnet.solana.com).
+Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T17:09:15Z, 525 ms, RPC: https://api.devnet.solana.com). Stopped at the step "funding".
 
 Note: bigint-buffer's optional native addon was not compiled on this machine, so its pure JS path was used; results are the same.
 <!-- PROOF:END lifecycle -->
@@ -77,9 +77,26 @@ Note: bigint-buffer's optional native addon was not compiled on this machine, so
 | Live demo | https://velmar-seven.vercel.app | https://velmar-seven.vercel.app |
 | pm-AMM program (third party: $PREDICT, devnet) | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` | [explorer](https://explorer.solana.com/address/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet) |
 | mUSDC mint (third party: $PREDICT devnet play money) | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` | [explorer](https://explorer.solana.com/address/3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ?cluster=devnet) |
-| Velmar room registry program (`contracts/`) | not deployed | none |
+| Velmar room registry program (`contracts/`) | not deployed (not part of the live flow; rooms are pm-AMM markets) | none |
+
+<!-- PROOF:BEGIN market -->
+Not run in this build: no full devnet lifecycle has been recorded yet.
+<!-- PROOF:END market -->
 
 Wallet permissions and what the burner signs are listed in `SECURITY.md`.
+
+## Built during the hackathon
+
+The first commit is a starter template; Velmar's model, integrations and screens were added in the commits after it. That first commit, [22533f9](https://github.com/mericcintosun/velmar/commit/22533f97e7ee6dbe1c040fdca568e306b1a55202) (2026-12-03 15:05 UTC, "chore: warm-start template"), holds 28 files of starter material: configs, UI primitives, placeholder pages, `IDENTITY.md` and an Anchor program stub. Product work follows from 15:20 UTC the same day, up to [bc4a9df](https://github.com/mericcintosun/velmar/commit/bc4a9df) (2026-12-03 16:55 UTC), the last commit before the first jury fix round. Commits were recorded in batches by the build tooling, so several share a timestamp.
+
+All of the work below is dated 3 December 2026, in four stages:
+
+- Model and tests: the Poisson burndown model, the pm-AMM curve and trade replay, `node:test` cases ([b779320](https://github.com/mericcintosun/velmar/commit/b779320), [11762d9](https://github.com/mericcintosun/velmar/commit/11762d9)).
+- pm-AMM adapter: create, swap with a minimum output, settle and claim on devnet, the browser burner wallet, keyless GitHub reads and automatic resolution ([3674936](https://github.com/mericcintosun/velmar/commit/3674936), [6323609](https://github.com/mericcintosun/velmar/commit/6323609)).
+- Room and chart: the room, the divergence chart with its crosshair and Gap view, the landing bands ([1af23fe](https://github.com/mericcintosun/velmar/commit/1af23fe), [8516f01](https://github.com/mericcintosun/velmar/commit/8516f01), [8a79876](https://github.com/mericcintosun/velmar/commit/8a79876)).
+- QA and devnet default: the live-site error pass and `ADAPTER_MODE` defaulting to `real` ([efd12a0](https://github.com/mericcintosun/velmar/commit/efd12a0), [bc4a9df](https://github.com/mericcintosun/velmar/commit/bc4a9df)).
+
+Also in the repository: an optional room registry Anchor program in `contracts/` (unit tests written, not deployed, not used by the live app).
 
 ## Bounty
 
@@ -107,15 +124,11 @@ With `ADAPTER_MODE=real` (the default), rooms for a live GitHub milestone run on
 
 Each live trade is quoted from the market's own reserves (`quoteChain` in `lib/adapter/pm-amm-client.ts`), and the swap refuses to fill below the larger of 95% of the amount and 95% of that quote. The reserves' fixed-point scale is not documented by the SDK, so a quote is used only if it passes two guards; otherwise the floor applies and the screen says so. The browser flow is written against `@pm-amm/sdk` 0.2.0 as installed and has not yet been run against devnet; HANDOFF.md lists the manual check.
 
-Simulated, and labeled "Sample data, simulated market: no devnet transaction." on screen: every room in fake mode (the default), and the seed rooms in both modes, because they have no GitHub milestone. Their "Simulate:" buttons stand in for closing issues and the milestone on GitHub. Not done: the Velmar room registry program in `contracts/` is not deployed and not called.
+Simulated, and labeled "Example room with recorded sample history; its trades are priced on the pm-AMM curve in this tab, with no devnet transaction." on screen: every room in fake mode, and the seed rooms in both modes, because they have no GitHub milestone. Their "Simulate:" buttons stand in for closing issues and the milestone on GitHub. Not done: the Velmar room registry program in `contracts/` is not deployed and not called.
 
 Live market state and its history are read from devnet; there is no database and no mirror of the chain. Seed rooms are constants in `lib/data/seed.ts`. The browser's localStorage holds the burner key and the last market address opened per room, through `lib/store.ts` only.
 
 Routes: `/` the story and the hero chart; `/forecast` paste a milestone or load a seed example; `/forecast/<owner>--<repo>--<number>` one shareable room with the crosshair and the Gap view; `/how` the model, why pm-AMM, why Solana, and the limits.
-
-## Built during the hackathon
-
-Everything in this repository was written during the Perps and Prediction Markets hackathon (December 2026): the burndown model, the pm-AMM curve and replay, the GitHub and devnet integrations, the room registry program and the UI.
 
 ## Open source components
 
