@@ -147,11 +147,16 @@ export default async function HowPage() {
           Limits we state up front
         </h2>
         <div className="space-y-3">
-          <Disclosure summary="Play money only, with position limits">
+          <Disclosure summary="Insider risk: play money, capped trades">
             <p>
               Betting on your own deadline invites an obvious game: slow down and collect on NO. Velmar runs on devnet mUSDC and caps each
               trade at {MAX_TRADE} mUSDC. The simulated wallet (seed rooms, and every room in a simulated build) starts with{" "}
               {BURNER_START_BALANCE} mUSDC; a live burner holds whatever the PREDICT devnet faucet sends it. It is a signal tool for a team, not a payroll bonus.
+            </p>
+            <p>
+              Insider risk: the people who can close the issues are the people trading. Velmar treats that as the signal, not a payout: the
+              price measures what the people doing the work believe, it runs on play mUSDC, and the alarm fires on the gap, not on
+              anyone&apos;s position. Position limits per wallet and barring a milestone&apos;s assignees from buying NO are next.
             </p>
           </Disclosure>
           <Disclosure summary="Resolution depends on the creator's tab, for now">
