@@ -4,10 +4,10 @@
 resolution = true
 skip-lint = false
 
-# Yer tutucu: `anchor keys sync` gerçek program anahtarını buraya ve
-# src/lib.rs içindeki declare_id! satırına yazar (deploy adımı bunu koşturur).
+# Placeholder: `anchor keys sync` writes the real program key here and into the
+# declare_id! line in programs/app/src/lib.rs (the deploy step runs it).
 [programs.devnet]
-app = "11111111111111111111111111111111"
+velmar = "11111111111111111111111111111111"
 
 [provider]
 cluster = "devnet"
