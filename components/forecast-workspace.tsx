@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { getAdapter } from "@/lib/adapter";
+import { DEMO_MARKET_SECONDS, MARKET_LIQUIDITY_USDC, MIN_MARKET_SECONDS, SOLANA_FAUCET_URL } from "@/lib/config";
 import { SEED_NOW } from "@/lib/data";
+import { hintOf } from "@/lib/errors";
 import { fetchMilestone, GithubError, milestoneUrlForRoom, parseMilestoneUrl, roomFromLive, roomIdFor } from "@/lib/github";
-import { fmtDay, modelAt, pct, questionFor } from "@/lib/model";
-import type { Room } from "@/lib/types";
+import { clampProbability, marketEndTs, marketLabel } from "@/lib/market-core";
+import { fmtDay, fmtTime, modelAt, pct, questionFor } from "@/lib/model";
+import type { FundedWallet, Room } from "@/lib/types";
 
 type Preview = { room: Room; asOf: number; source: "seed" | "github" };
 type Phase = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; preview: Preview };
@@ -31,6 +34,8 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
   const [phase, setPhase] = useState<Phase>(() => (initialUrl && seedPreview(initialUrl, rooms)) || { kind: "idle" });
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [demoMarket, setDemoMarket] = useState(false);
+  const [wallet, setWallet] = useState<FundedWallet | null>(null);
 
   async function read(target: string) {
     const ref = parseMilestoneUrl(target);
@@ -59,22 +64,70 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
     void read(url);
   }
 
+  const realLive = (p: Preview) => adapter.mode === "real" && p.source === "github";
+
+  async function checkWallet(roomId: string) {
+    setOpenError(null);
+    try {
+      setWallet(await adapter.fundWallet({ roomId }));
+    } catch (e) {
+      setOpenError(`The wallet was not funded: ${hintOf(e)}`);
+    }
+  }
+
   async function open(p: Preview) {
     setOpening(true);
     setOpenError(null);
     const m = modelAt(p.room, p.asOf);
+    const live = realLive(p);
+    // A settled live milestone gets no new market: its room opens read-only.
+    if (live && p.room.status !== "trading") {
+      router.push(`/forecast/${p.room.id}`);
+      return;
+    }
+    let endTs = Math.floor(Date.parse(p.room.dueOn) / 1000);
+    if (live) {
+      const end = marketEndTs({
+        dueOnIso: p.room.dueOn,
+        nowSec: Date.now() / 1000,
+        demo: demoMarket,
+        demoSeconds: DEMO_MARKET_SECONDS,
+        minSeconds: MIN_MARKET_SECONDS,
+      });
+      if (!end.ok) {
+        setOpening(false);
+        setOpenError(
+          `The due date is ${Math.max(0, Math.round(end.secondsAhead / 60))} minutes away; a pm-AMM market needs at least ${end.minSeconds / 60}. Tick the short demo market instead.`
+        );
+        return;
+      }
+      endTs = end.endTs;
+    }
     try {
-      await adapter.createMarket({
+      if (live) {
+        const w = await adapter.fundWallet({ roomId: p.room.id });
+        setWallet(w);
+        if (w.needsSol || w.balance < MARKET_LIQUIDITY_USDC) {
+          setOpening(false);
+          setOpenError(
+            w.needsSol
+              ? "The burner wallet needs devnet SOL for fees before it can open a market. See the funding note below."
+              : `Opening a market puts ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity in; this wallet holds ${w.balance.toFixed(1)}. ${w.hint ?? ""}`.trim()
+          );
+          return;
+        }
+      }
+      const handle = await adapter.createMarket({
         roomId: p.room.id,
         question: questionFor(p.room),
-        seedPrice: m.probability,
-        endTs: Math.floor(Date.parse(p.room.dueOn) / 1000),
+        seedPrice: clampProbability(m.probability),
+        endTs,
         liquidity: p.room.liquidity,
       });
-      router.push(`/forecast/${p.room.id}`);
+      router.push(handle.marketAddress ? `/forecast/${p.room.id}?m=${handle.marketAddress}` : `/forecast/${p.room.id}`);
     } catch (e) {
       setOpening(false);
-      setOpenError(e instanceof Error ? `The market did not open: ${e.message}` : "The market did not open. Try again.");
+      setOpenError(`The market did not open: ${hintOf(e)}`);
     }
   }
 
@@ -136,7 +189,10 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
         <PreviewCard
           preview={phase.preview}
           opening={opening}
-          simulated={adapter.mode === "fake"}
+          label={marketLabel(adapter.mode, phase.preview.source)}
+          realLive={realLive(phase.preview)}
+          demoMarket={demoMarket}
+          onDemoMarket={setDemoMarket}
           onOpen={() => void open(phase.preview)}
         />
       )}
@@ -145,14 +201,59 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
           {openError}
         </p>
       )}
+      {wallet && !wallet.simulated && (
+        <WalletNote wallet={wallet} onCheck={() => phase.kind === "ready" && void checkWallet(phase.preview.room.id)} />
+      )}
     </div>
   );
 }
 
-function PreviewCard({ preview, opening, simulated, onOpen }: { preview: Preview; opening: boolean; simulated: boolean; onOpen: () => void }) {
+/** Burner wallet state for live rooms: address, balances, and what to do when SOL is missing. */
+export function WalletNote({ wallet, onCheck }: { wallet: FundedWallet; onCheck: () => void }) {
+  return (
+    <div className="max-w-[68ch] space-y-2 rounded-md border border-line p-4 text-sm leading-relaxed">
+      <p className="break-all">
+        Burner wallet {wallet.address} holds {wallet.balance.toFixed(1)} mUSDC and {(wallet.sol ?? 0).toFixed(3)} devnet SOL. Its key stays in
+        this browser.
+      </p>
+      {wallet.hint && <p>{wallet.hint}</p>}
+      {wallet.needsSol && (
+        <p>
+          The devnet airdrop was refused. Send a little devnet SOL to the address above from{" "}
+          <a className="underline underline-offset-4" href={SOLANA_FAUCET_URL} target="_blank" rel="noreferrer">
+            faucet.solana.com
+          </a>
+          , then check again.
+        </p>
+      )}
+      <Button size="sm" variant="outline" onClick={onCheck}>
+        Check balance again
+      </Button>
+    </div>
+  );
+}
+
+function PreviewCard({
+  preview,
+  opening,
+  label,
+  realLive,
+  demoMarket,
+  onDemoMarket,
+  onOpen,
+}: {
+  preview: Preview;
+  opening: boolean;
+  label: string;
+  realLive: boolean;
+  demoMarket: boolean;
+  onDemoMarket: (v: boolean) => void;
+  onOpen: () => void;
+}) {
   const { room, asOf, source } = preview;
   const m = modelAt(room, asOf);
   const resolved = room.status !== "trading";
+  const demoEnd = asOf + DEMO_MARKET_SECONDS * 1000;
   return (
     <Card className="velmar-enter">
       <CardHeader>
@@ -175,15 +276,24 @@ function PreviewCard({ preview, opening, simulated, onOpen }: { preview: Preview
           </p>
         )}
       </CardContent>
-      <CardFooter className="flex-wrap">
-        <Button size="lg" variant="ink" onClick={onOpen} disabled={opening}>
-          {opening ? "Opening the room..." : resolved ? "Open the settled room" : `Open the market at ${pct(m.probability)}`}
-        </Button>
-        {simulated && (
-          <span className="text-sm text-deep">
-            Simulated market: opening it sends no devnet transaction yet. The price still follows the pm-AMM curve.
-          </span>
+      <CardFooter className="flex-wrap gap-3">
+        {realLive && !resolved && (
+          <label className="flex w-full items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={demoMarket} onChange={(e) => onDemoMarket(e.target.checked)} />
+            <span>
+              Short demo market (ends in {DEMO_MARKET_SECONDS / 60} minutes). The market then ends near {fmtTime(demoEnd)} instead of{" "}
+              {fmtDay(room.dueOn)}, and YES means the milestone closed before that end.
+            </span>
+          </label>
         )}
+        <Button size="lg" variant="ink" onClick={onOpen} disabled={opening}>
+          {opening ? "Opening the room..." : resolved ? "Open the settled room" : `Open the market at ${pct(clampProbability(m.probability))}`}
+        </Button>
+        <span className="text-sm text-deep">
+          {realLive
+            ? `${label}: opening sends a devnet transaction from this browser's burner wallet and puts ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity in.`
+            : `${label} The price still follows the pm-AMM curve.`}
+        </span>
       </CardFooter>
     </Card>
   );

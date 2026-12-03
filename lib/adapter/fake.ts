@@ -1,6 +1,6 @@
 // Fake adapter: every market action Velmar needs, with no transaction behind it.
-// Pricing still runs through the real pm-AMM curve (quoteSwap). Each mock carries a
-// `TODO: swap mock for ...` line naming what replaces it in lib/adapter/real.ts.
+// Pricing still runs through the real pm-AMM curve (quoteSwap). Used for every room in
+// fake mode and for seed rooms in real mode (they have no GitHub milestone).
 // Deterministic: no Math.random(), no wall clock. Callers pass the time in.
 
 import { getRoom as findSeedRoom, rooms as seedRooms } from "@/lib/data/seed";
@@ -11,6 +11,8 @@ import type {
   CreateMarketArgs,
   FundedWallet,
   MarketHandle,
+  MarketState,
+  ReadMarketArgs,
   ResolutionArgs,
   ResolutionCheck,
   ResolveArgs,
@@ -56,29 +58,32 @@ export const fakeAdapter: VelmarAdapter = {
     return findSeedRoom(id) ?? null;
   },
 
-  async fundWallet(): Promise<FundedWallet> {
-    // TODO: swap mock for the PREDICT burner wallet kit (burner.ts) plus the devnet
-    // mUSDC faucet POST. The address below is a fixed local label, not a real keypair.
-    return { address: FAKE_WALLET_ADDRESS, balance: BURNER_START_BALANCE, simulated: true };
+  async fundWallet(args?: { roomId?: string }): Promise<FundedWallet> {
+    // Simulated: a fixed local label, not a keypair, and no faucet call. The real burner
+    // and faucet live in lib/burner.ts and app/api/faucet (real adapter, live rooms).
+    void args;
+    return { address: FAKE_WALLET_ADDRESS, balance: BURNER_START_BALANCE, sol: null, needsSol: false, hint: null, simulated: true };
   },
 
   async createMarket(args: CreateMarketArgs): Promise<MarketHandle> {
-    // TODO: swap mock for @pm-amm/sdk createMarket on program PM_AMM_PROGRAM_ID:
-    //   endTs = milestone due_on (unix seconds, at least 300 s in the future),
-    //   initial price = args.seedPrice (the Poisson burndown probability),
-    //   collateral = devnet mUSDC, liquidity L = args.liquidity.
-    // Return the market PDA and the transaction signature for the explorer link.
-    return { roomId: args.roomId, marketAddress: null, signature: null, simulated: true };
+    // Simulated: no transaction. lib/adapter/real.ts opens a real pm-AMM market for live rooms.
+    return { roomId: args.roomId, marketAddress: null, signature: null, simulated: true, endTs: null, openingPrice: null };
   },
 
   async executeSwap(args: SwapArgs): Promise<SwapResult> {
-    // TODO: swap mock for @pm-amm/sdk swap (quote via pm-amm-helpers.ts, signed by the burner wallet).
+    // Simulated: priced by the local pm-AMM curve, no transaction.
     return { ...quoteSwap(args), signature: null };
   },
 
+  async readMarket(args: ReadMarketArgs): Promise<MarketState | null> {
+    // No market account exists for a simulated market.
+    void args;
+    return null;
+  },
+
   async checkResolution(args: ResolutionArgs): Promise<ResolutionCheck> {
-    // TODO: swap mock for a GitHub milestone read (lib/github.ts checkResolution) for live
-    // rooms; seed rooms read the simulated close recorded by simulateMilestoneClose.
+    // Seed rooms read the simulated close recorded by simulateMilestoneClose. Live rooms in
+    // real mode read GitHub through lib/adapter/real.ts.
     const closedAt = simulatedCloses.get(args.roomId) ?? null;
     const outcome = outcomeFor(closedAt ? "closed" : "open", closedAt, args.dueOn, args.nowMs);
     if (outcome === "YES") return { outcome, closedAt, detail: "Simulated: the milestone was closed on or before its due date." };
@@ -93,14 +98,13 @@ export const fakeAdapter: VelmarAdapter = {
   },
 
   async resolveMarket(args: ResolveArgs): Promise<{ signature: string | null }> {
-    // TODO: swap mock for @pm-amm/sdk resolveMarket, signed by the room creator's wallet,
-    // plus record_outcome on the Velmar program (emits OutcomeRecorded).
+    // Simulated: no transaction. record_outcome on the Velmar program is not called in any mode.
     void args;
     return { signature: null };
   },
 
   async claimWinnings(args: ClaimArgs): Promise<{ payout: number; signature: string | null }> {
-    // TODO: swap mock for @pm-amm/sdk claimWinnings. Each winning share redeems 1 mUSDC.
+    // Simulated: each winning share pays 1 mUSDC into the tab's local wallet label.
     return { payout: args.shares, signature: null };
   },
 };

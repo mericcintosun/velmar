@@ -5,8 +5,10 @@ import { RoomView } from "@/components/room-view";
 import { getAdapter } from "@/lib/adapter";
 import { parseRoomId } from "@/lib/github";
 import { questionFor } from "@/lib/model";
+import { marketAddressSchema } from "@/lib/schemas";
 
 type Params = Promise<{ id: string }>;
+type Search = Promise<{ m?: string | string[] }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { id } = await params;
@@ -16,11 +18,15 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title, description: "A Velmar prediction room: burndown model versus the team's price, settled by GitHub." };
 }
 
-export default async function RoomPage({ params }: { params: Params }) {
+export default async function RoomPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { id } = await params;
+  const { m } = await searchParams;
   const room = await getAdapter().getRoom(id);
   const ref = parseRoomId(id);
   if (!room && !ref) notFound();
+  const rawMarket = typeof m === "string" ? m : null;
+  const parsedMarket = rawMarket ? marketAddressSchema.safeParse(rawMarket) : null;
+  const marketAddress = parsedMarket?.success ? parsedMarket.data : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-5 py-12">
@@ -30,8 +36,13 @@ export default async function RoomPage({ params }: { params: Params }) {
       <h1 className="max-w-[24ch] text-4xl font-semibold leading-tight md:text-5xl">
         {room ? questionFor(room) : `Will ${ref?.owner}/${ref?.repo} milestone #${ref?.number} ship on time?`}
       </h1>
+      {rawMarket && !marketAddress && (
+        <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent">
+          The market address in this link is not a Solana address. The room opens without a market.
+        </p>
+      )}
       {/* Live (non-seed) rooms are read from GitHub in the browser by RoomView, never on the server. */}
-      <RoomView roomId={id} seedRoom={room} />
+      <RoomView roomId={id} seedRoom={room} marketAddress={marketAddress} />
     </div>
   );
 }
