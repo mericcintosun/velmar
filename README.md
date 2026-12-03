@@ -4,7 +4,7 @@ Velmar opens a "will it ship on time?" market on a team's GitHub milestone: the 
 
 **Live demo:** https://velmar-seven.vercel.app. Click "Open the example room", then follow the seed walkthrough in `DEMO.md` (step 5 is the crosshair and the Gap view, step 7 is the room settling itself).
 
-**What the live site runs:** `ADAPTER_MODE` now defaults to `real`, so a room opened by pasting a public GitHub milestone at `/forecast` runs on the pm-AMM on Solana devnet with a burner wallet in the browser. The listed example rooms (Harbor, Loam, Lantern and the rest) have no real milestone behind them; each says so in one sentence and runs on the pm-AMM curve in the tab. The footer names the current mode on every page; read it there after any redeploy. A burner still needs a little devnet SOL for fees, because the public devnet airdrop answers 410 (see "How it works, and the status of this build" below).
+**What the live site runs:** `ADAPTER_MODE` defaults to `real` (`lib/config.ts`). A public GitHub milestone pasted at `/forecast` takes the devnet path, where a burner wallet in the browser sends pm-AMM transactions. The Proof section below records what has actually run on devnet. The example rooms (Harbor, Loam, Lantern and the rest) have no real milestone; their trades are priced on the pm-AMM curve in the tab, with no devnet transaction. The footer names the current mode on every page; read it there after any redeploy. A burner still needs a little devnet SOL for fees, because the public devnet airdrop answers 410 (see "How it works, and the status of this build" below).
 
 ## Try it in 60 seconds
 
@@ -50,22 +50,22 @@ Every variable in `.env.example` is optional and `ADAPTER_MODE` defaults to `rea
 Written by `npm run proof`; it states only what it ran.
 
 <!-- PROOF:BEGIN devnet -->
-Checked 2026-12-03T17:09:14Z against https://api.devnet.solana.com by `npm run proof`.
+Checked 2026-12-03T17:19:43Z against https://api.devnet.solana.com by `npm run proof`.
 
-- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 254 ms.
-- `getSignaturesForAddress` (limit 5): 5 signatures, 50 ms, newest 61DdpuZ9ju7J8sUs... in slot 529094139.
+- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 256 ms.
+- `getSignaturesForAddress` (limit 5): 5 signatures, 51 ms, newest 2cZi3cFZJR54rF8i... in slot 529096702.
 
 This shows the pm-AMM program is live on devnet. It does not show that a Velmar market was created; that is the lifecycle block below and the manual two-browser check in HANDOFF.md.
 <!-- PROOF:END devnet -->
 
 <!-- PROOF:BEGIN tests -->
-Ran 2026-12-03T17:09:14Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
+Ran 2026-12-03T17:19:43Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
 
-- 16 tests, 16 passed, 0 failed, exit code 0, 292 ms.
+- 16 tests, 16 passed, 0 failed, exit code 0, 323 ms.
 <!-- PROOF:END tests -->
 
 <!-- PROOF:BEGIN lifecycle -->
-Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T17:09:15Z, 525 ms, RPC: https://api.devnet.solana.com). Stopped at the step "funding".
+Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T17:19:44Z, 494 ms, RPC: https://api.devnet.solana.com). Stopped at the step "funding".
 
 Note: bigint-buffer's optional native addon was not compiled on this machine, so its pure JS path was used; results are the same.
 <!-- PROOF:END lifecycle -->
@@ -78,23 +78,26 @@ Note: bigint-buffer's optional native addon was not compiled on this machine, so
 | pm-AMM program (third party: $PREDICT, devnet) | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` | [explorer](https://explorer.solana.com/address/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet) |
 | mUSDC mint (third party: $PREDICT devnet play money) | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` | [explorer](https://explorer.solana.com/address/3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ?cluster=devnet) |
 | Velmar room registry program (`contracts/`) | not deployed (not part of the live flow; rooms are pm-AMM markets) | none |
+| Velmar demo market (devnet) | not recorded yet | none |
 
 <!-- PROOF:BEGIN market -->
 Not run in this build: no full devnet lifecycle has been recorded yet.
+
+The settlement link under the hero chart on `/` (commit 094fc5d) is not there yet: the page shows it only after a full proof run records a resolve signature in `lib/data/devnet-proof.json`.
 <!-- PROOF:END market -->
 
 Wallet permissions and what the burner signs are listed in `SECURITY.md`.
 
 ## Built during the hackathon
 
-The first commit is a starter template; Velmar's model, integrations and screens were added in the commits after it. That first commit, [22533f9](https://github.com/mericcintosun/velmar/commit/22533f97e7ee6dbe1c040fdca568e306b1a55202) (2026-12-03 15:05 UTC, "chore: warm-start template"), holds 28 files of starter material: configs, UI primitives, placeholder pages, `IDENTITY.md` and an Anchor program stub. Product work follows from 15:20 UTC the same day, up to [bc4a9df](https://github.com/mericcintosun/velmar/commit/bc4a9df) (2026-12-03 16:55 UTC), the last commit before the first jury fix round. Commits were recorded in batches by the build tooling, so several share a timestamp.
+The first commit is a starter template; Velmar's model, integrations and screens were added in the commits after it. That first commit, [22533f9](https://github.com/mericcintosun/velmar/commit/22533f97e7ee6dbe1c040fdca568e306b1a55202) (2026-12-03 15:05 UTC, "chore: warm-start template"), is the starter template. The starter template (28 files) holds configuration files, UI primitives (`components/ui/`), placeholder pages (`app/`), `IDENTITY.md` and an Anchor program stub (`contracts/`). Every other file was added in later commits, and Velmar's work in those starter paths is in later commits too. Product work follows from 15:20 UTC the same day, up to [bc4a9df](https://github.com/mericcintosun/velmar/commit/bc4a9df) (2026-12-03 16:55 UTC), the last commit before the first jury fix round. Commits were created by an automated build runner that replays a per-phase commit plan (`.farm-commits.json`) after each build, so several share a timestamp.
 
 All of the work below is dated 3 December 2026, in four stages:
 
-- Model and tests: the Poisson burndown model, the pm-AMM curve and trade replay, `node:test` cases ([b779320](https://github.com/mericcintosun/velmar/commit/b779320), [11762d9](https://github.com/mericcintosun/velmar/commit/11762d9)).
-- pm-AMM adapter: create, swap with a minimum output, settle and claim on devnet, the browser burner wallet, keyless GitHub reads and automatic resolution ([3674936](https://github.com/mericcintosun/velmar/commit/3674936), [6323609](https://github.com/mericcintosun/velmar/commit/6323609)).
-- Room and chart: the room, the divergence chart with its crosshair and Gap view, the landing bands ([1af23fe](https://github.com/mericcintosun/velmar/commit/1af23fe), [8516f01](https://github.com/mericcintosun/velmar/commit/8516f01), [8a79876](https://github.com/mericcintosun/velmar/commit/8a79876)).
-- QA and devnet default: the live-site error pass and `ADAPTER_MODE` defaulting to `real` ([efd12a0](https://github.com/mericcintosun/velmar/commit/efd12a0), [bc4a9df](https://github.com/mericcintosun/velmar/commit/bc4a9df)).
+- Model and tests (`lib/model.ts`, `lib/pm-amm.ts`, `tests/core.test.mjs`): the Poisson burndown model, the pm-AMM curve and trade replay, `node:test` cases ([b779320](https://github.com/mericcintosun/velmar/commit/b779320), [11762d9](https://github.com/mericcintosun/velmar/commit/11762d9)).
+- pm-AMM adapter (`lib/adapter/pm-amm-client.ts`, `lib/adapter/real.ts`, `lib/burner.ts`, `lib/github.ts`): create, swap with a minimum output, settle and claim on devnet, the browser burner wallet, keyless GitHub reads and automatic resolution ([3674936](https://github.com/mericcintosun/velmar/commit/3674936), [6323609](https://github.com/mericcintosun/velmar/commit/6323609)).
+- Room and chart (`components/room-view.tsx`, `components/divergence-chart.tsx`, `app/page.tsx`): the room, the divergence chart with its crosshair and Gap view, the landing bands ([1af23fe](https://github.com/mericcintosun/velmar/commit/1af23fe), [8516f01](https://github.com/mericcintosun/velmar/commit/8516f01), [8a79876](https://github.com/mericcintosun/velmar/commit/8a79876)).
+- QA and devnet default (`lib/config.ts`): the live-site error pass and `ADAPTER_MODE` defaulting to `real` ([efd12a0](https://github.com/mericcintosun/velmar/commit/efd12a0), [bc4a9df](https://github.com/mericcintosun/velmar/commit/bc4a9df)).
 
 Also in the repository: an optional room registry Anchor program in `contracts/` (unit tests written, not deployed, not used by the live app).
 
@@ -120,7 +123,7 @@ A deadline market gets its information late: the last two days decide most miles
 
 Paste a milestone link. Velmar reads the milestone and its issues from the public GitHub API in the browser (no key), fits a closure rate, lambda, to the closed issues' `closed_at` times, and takes the Poisson probability that all N open issues close before `due_on`. On the seed room Harbor v2.4.0 that is 14 closed, 8 open and 9.3 days left. That probability opens a pm-AMM market. Teammates open the invite link and buy YES or NO in trades of up to 50 mUSDC. When the team price and the burndown drift 15 points apart, the room raises an alarm.
 
-With `ADAPTER_MODE=real` (the default), rooms for a live GitHub milestone run on the pm-AMM program on Solana devnet: opening the market, swaps, settlement and claims are devnet transactions signed by a burner keypair kept in the browser's localStorage, funded with mUSDC from PREDICT's devnet faucet (through `POST /api/faucet`) and with SOL from one devnet airdrop attempt. The lifecycle proof above saw the public devnet airdrop refused, so a burner may need SOL sent to it (`node scripts/demo-fund.mjs <funder-keypair.json> <burner address>`, or https://faucet.solana.com/). Opening a market and every trade ask for an in-app Confirm first. The market address travels in the room link (`?m=`), and prices, balances and settled status are read from the chain every 5 seconds while the tab is visible. The creator's tab settles the market by itself once GitHub reports the outcome and the market's end time has passed; nobody presses a settle button.
+With `ADAPTER_MODE=real` (the default), rooms for a live GitHub milestone run on the pm-AMM program on Solana devnet: opening the market, swaps, settlement and claims are devnet transactions signed by a burner keypair kept in the browser's localStorage, funded with mUSDC from PREDICT's devnet faucet (through `POST /api/faucet`) and with SOL from one devnet airdrop attempt. On 3 December 2026 the public devnet airdrop answered 410, so a burner may need SOL sent to it (`node scripts/demo-fund.mjs <funder-keypair.json> <burner address>`, or https://faucet.solana.com/). Opening a market and every trade ask for an in-app Confirm first. The market address travels in the room link (`?m=`), and prices, balances and settled status are read from the chain every 5 seconds while the tab is visible. The creator's tab settles the market by itself once GitHub reports the outcome and the market's end time has passed; nobody presses a settle button.
 
 Each live trade is quoted from the market's own reserves (`quoteChain` in `lib/adapter/pm-amm-client.ts`), and the swap refuses to fill below the larger of 95% of the amount and 95% of that quote. The reserves' fixed-point scale is not documented by the SDK, so a quote is used only if it passes two guards; otherwise the floor applies and the screen says so. The browser flow is written against `@pm-amm/sdk` 0.2.0 as installed and has not yet been run against devnet; HANDOFF.md lists the manual check.
 
