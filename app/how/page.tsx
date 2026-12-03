@@ -166,8 +166,8 @@ export default async function HowPage() {
             <Disclosure summary="Which rooms are real and which are simulated">
               <p>
                 Rooms for a live GitHub milestone: {LIVE_MARKET_LABEL}. Opening the market, trades, settlement and claims are devnet
-                transactions signed by a burner wallet kept in your browser, funded from the PREDICT mUSDC faucet. Seed rooms have no
-                GitHub milestone, so they say: {SIMULATED_MARKET_LABEL} Their issue closes and milestone close are simulated too. The Velmar room registry program is not deployed or called.
+                transactions signed by a burner wallet kept in your browser, funded from the PREDICT mUSDC faucet. The example rooms have no
+                GitHub milestone, so each one says: {SIMULATED_MARKET_LABEL} Their issue closes and milestone close are simulated too. The Velmar room registry program is not deployed or called.
               </p>
             </Disclosure>
           ) : (

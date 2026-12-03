@@ -635,8 +635,17 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
 
       {!onChain && (
         <p className="max-w-[68ch] rounded-md border border-line p-3 text-sm leading-relaxed">
-          {label} Trades stay in this browser tab.
-          {room.source === "seed" && ` Seed clock frozen at ${fmtTime(SEED_NOW)}; this tab's room clock reads ${fmtTime(end)}.`}
+          {label}
+          {room.source === "seed" && ` Its clock starts at ${fmtTime(SEED_NOW)} and now reads ${fmtTime(end)}.`}
+          {room.source === "seed" && adapter.mode === "real" && (
+            <>
+              {" "}
+              <Link href="/forecast" className="underline underline-offset-4">
+                Paste a public GitHub milestone
+              </Link>{" "}
+              to open a live room on the devnet pm-AMM.
+            </>
+          )}
         </p>
       )}
       {noMarket && (

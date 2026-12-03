@@ -24,8 +24,8 @@ const footerLink = "inline-flex min-h-11 items-center underline underline-offset
 /** One sentence naming what every room in this deployment runs on. */
 const modeSentence =
   getAdapter().mode === "real"
-    ? `Mode: live GitHub rooms run on ${LIVE_MARKET_LABEL}, signed by a burner wallet in your browser; seed rooms are labeled "${SIMULATED_MARKET_LABEL}"`
-    : `Mode: every room in this build is labeled "${SIMULATED_MARKET_LABEL}"`;
+    ? `Rooms opened from a public GitHub milestone trade on the ${LIVE_MARKET_LABEL}, signed by a burner wallet in your browser. The listed example rooms replay recorded sample history in your tab.`
+    : `This build runs every room in your tab: ${SIMULATED_MARKET_LABEL}`;
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://velmar-seven.vercel.app"),

@@ -87,11 +87,13 @@ export function ruleDeadlineIso(dueOnIso: string, marketEndTs: number | null): s
 }
 
 export const LIVE_MARKET_LABEL = "pm-AMM on Solana devnet";
-export const SIMULATED_MARKET_LABEL = "Sample data, simulated market: no devnet transaction.";
+/** Seed example rooms (and every room when ADAPTER_MODE=fake). One calm, honest sentence. */
+export const SIMULATED_MARKET_LABEL = "Example room with recorded sample history; its trades are priced on the pm-AMM curve in this tab, with no devnet transaction.";
 
 /** The words for what a room runs on, from the adapter mode and the room source. */
 export function marketLabel(mode: "fake" | "real", source: "seed" | "github"): string {
-  return mode === "real" && source === "github" ? LIVE_MARKET_LABEL : SIMULATED_MARKET_LABEL;
+  if (source === "seed") return SIMULATED_MARKET_LABEL;
+  return mode === "real" ? LIVE_MARKET_LABEL : "Live GitHub milestone; this build prices its trades on the pm-AMM curve in this tab, with no devnet transaction.";
 }
 
 /** Whether a settlement transaction may be sent now. */
