@@ -114,6 +114,26 @@ export interface SwapQuote {
   avgPrice: number;
 }
 
+export interface ChainQuoteArgs {
+  roomId: string;
+  marketAddress: string | null;
+  /** mUSDC the trader pays, fee included. */
+  amount: number;
+}
+
+/** A buy's estimate from the market's own on-chain reserves, after the 2% fee. */
+export interface ChainSideQuote {
+  shares: number;
+  priceBefore: number;
+  priceAfter: number;
+}
+
+/** Per side; a side is null when its quote failed a sanity guard. */
+export interface ChainQuotes {
+  YES: ChainSideQuote | null;
+  NO: ChainSideQuote | null;
+}
+
 export interface FundedWallet {
   address: string;
   /** mUSDC, human units. */
@@ -197,6 +217,8 @@ export interface VelmarAdapter {
   createMarket(args: CreateMarketArgs): Promise<MarketHandle>;
   executeSwap(args: SwapArgs): Promise<SwapResult>;
   readMarket(args: ReadMarketArgs): Promise<MarketState | null>;
+  /** Estimate for both sides from the market's own depth. null when simulated or not quotable. */
+  quoteChain(args: ChainQuoteArgs): Promise<ChainQuotes | null>;
   checkResolution(args: ResolutionArgs): Promise<ResolutionCheck>;
   resolveMarket(args: ResolveArgs): Promise<{ signature: string | null }>;
   claimWinnings(args: ClaimArgs): Promise<{ payout: number; signature: string | null }>;

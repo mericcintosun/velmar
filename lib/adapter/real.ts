@@ -19,10 +19,13 @@ import {
 import { FEATURED_ROOM_ID, getRoom as findSeedRoom } from "@/lib/data/seed";
 import { AppError, toVelmarError } from "@/lib/errors";
 import { checkResolution as checkGithubResolution, parseRoomId } from "@/lib/github";
-import { canSettleNow, toRawUnits, winningShares } from "@/lib/market-core";
+import { canSettleNow, swapMinOut, toRawUnits, winningShares } from "@/lib/market-core";
+import { SWAP_FEE_SHARE } from "@/lib/market-history";
 import { fmtTime } from "@/lib/model";
 import { quoteSwap } from "@/lib/pm-amm";
 import type {
+  ChainQuoteArgs,
+  ChainQuotes,
   ClaimArgs,
   CreateMarketArgs,
   FundedWallet,
@@ -37,7 +40,10 @@ import type {
   VelmarAdapter,
 } from "@/lib/types";
 
-/** Share of the quoted minimum we accept: a buy of N mUSDC always returns at least ~N shares below a price of 1. */
+/**
+ * Share of the expected shares we accept. Floor: a buy of N mUSDC always returns at least ~N
+ * shares below a price of 1. When the market's own depth gives a sane quote, 95% of that quote.
+ */
 const MIN_OUT_SHARE = 0.95;
 
 /**
@@ -200,8 +206,16 @@ export const realAdapter: VelmarAdapter = {
       throw new AppError("insufficient_funds", `This wallet holds ${before.usdc.toFixed(1)} mUSDC, less than ${args.amount}.`);
     }
     const quote = quoteSwap({ price: before.price, liquidity: args.liquidity, msLeft: before.endTs * 1000 - Date.now(), side: args.side, amount: args.amount });
+    // Slippage bound from the market's own depth (after the 2% fee); any failed read keeps the floor.
+    let chainShares: number | null = null;
+    try {
+      const q = await client.quoteChain(address, args.amount, SWAP_FEE_SHARE);
+      chainShares = q?.[args.side]?.shares ?? null;
+    } catch {
+      chainShares = null;
+    }
     const amountRaw = toRawUnits(args.amount, MUSDC_DECIMALS);
-    const minOutRaw = toRawUnits(args.amount * MIN_OUT_SHARE, MUSDC_DECIMALS);
+    const minOutRaw = toRawUnits(swapMinOut(args.amount, chainShares, MIN_OUT_SHARE), MUSDC_DECIMALS);
     let signature: string;
     try {
       signature = await client.swapChain(address, args.side, amountRaw, minOutRaw);
@@ -220,6 +234,17 @@ export const realAdapter: VelmarAdapter = {
       avgPrice: args.amount / shares,
       signature,
     };
+  },
+
+  async quoteChain(args: ChainQuoteArgs): Promise<ChainQuotes | null> {
+    if (isSeed(args.roomId) || !args.marketAddress || typeof window === "undefined") return null;
+    try {
+      const { client } = await chain();
+      return await client.quoteChain(args.marketAddress, args.amount, SWAP_FEE_SHARE);
+    } catch {
+      // An estimate only: the room falls back to its local-curve wording.
+      return null;
+    }
   },
 
   async readMarket(args: ReadMarketArgs): Promise<MarketState | null> {

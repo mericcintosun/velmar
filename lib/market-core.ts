@@ -53,6 +53,18 @@ export function toRawUnits(human: number, decimals: number): number {
   return Math.floor(human * 10 ** decimals + 1e-6);
 }
 
+/**
+ * Minimum shares a buy must return, human units: the larger of the floor (share × amount, since
+ * a buy of N mUSDC returns at least about N shares) and share × the chain quote (already after
+ * the fee). A missing, non-finite or non-positive quote keeps the floor, so a bad quote can
+ * never lower the bound and only a sane one raises it.
+ */
+export function swapMinOut(amount: number, chainShares: number | null, share: number): number {
+  const floor = amount * share;
+  if (chainShares === null || !Number.isFinite(chainShares) || chainShares <= 0) return floor;
+  return Math.max(floor, chainShares * share);
+}
+
 export function fromRawUnits(raw: number, decimals: number): number {
   return raw / 10 ** decimals;
 }

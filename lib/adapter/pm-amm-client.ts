@@ -17,10 +17,21 @@
 // Swaps emit no event, so lib/market-history.ts reads fills from token balance changes.
 // UNVERIFIED: the market's winningSide encoding is undocumented; this file assumes the bet-vault
 // convention (1 = YES, 2 = NO). Check it against the first resolved devnet market.
+//
+// CHAIN QUOTE (quoteChain): estimateSwapOutput(reserveYes, reserveNo, lEff, amountIn, side) from
+// @pm-amm/sdk/math. Read from the shipped math.js: for a buy, output = amountIn + (reserve of the
+// bought side before - after), so it is the full share count (the minted pair plus the swap leg),
+// and llms.txt says it is fee-unaware (a buy of N trades about 0.98 N on the curve). lEff is not
+// stored; it follows from the reserves alone, y = lEff (uΦ(u) + φ(u)), with u from priceFromAccount.
+// The reserves' fixed-point scale is NOT documented. This file reads them with i80f48ToNumber
+// (the SDK's own Q-format helper, scale 2^48, micro-units), and every quote passes two guards
+// before it may raise minOut: the reserves must fit inside the market's collateral vault, and
+// shares must sit between the net amount and net amount / price. A wrong scale either fails a
+// guard or yields a quote near the net amount, which stays under the 95% floor in lib/market-core.ts.
 
 import { AnchorProvider } from "@anchor-lang/core";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
-import { capitalPhi, phi } from "@pm-amm/sdk/math";
+import { capitalPhi, estimateSwapOutput, i80f48ToNumber, phi } from "@pm-amm/sdk/math";
 import { Keypair, PublicKey, Transaction, VersionedTransaction, type Connection } from "@solana/web3.js";
 import { loadBurner, tokenBalances } from "@/lib/burner";
 import { MUSDC_DECIMALS, MUSDC_MINT, PM_AMM_PROGRAM_ID } from "@/lib/config";
@@ -88,6 +99,11 @@ function priceFromAccount(acc: MarketAccount): number {
   const x = asNumber(acc.reserveYes);
   const y = asNumber(acc.reserveNo);
   if (!(x > 0) || !(y > 0)) return acc.initialPriceBps > 0 ? acc.initialPriceBps / 10_000 : 0.5;
+  return capitalPhi(solveU(x, y));
+}
+
+/** u with y/x = g(u)/(g(u) − u), g(u) = uΦ(u) + φ(u). Scale-free: only the ratio of the reserves matters. */
+function solveU(x: number, y: number): number {
   const target = Math.log(y / x);
   const logRatio = (u: number): number => {
     const g = u * capitalPhi(u) + phi(u);
@@ -102,7 +118,71 @@ function priceFromAccount(acc: MarketAccount): number {
     if (logRatio(mid) < target) lo = mid;
     else hi = mid;
   }
-  return capitalPhi((lo + hi) / 2);
+  return (lo + hi) / 2;
+}
+
+/** Seconds between the quote and the swap landing; the pool's depth shrinks a little meanwhile. */
+const QUOTE_LEAD_SECONDS = 30;
+
+export interface ChainQuote {
+  /** Outcome tokens expected for the buy, human units, after the 2% fee. */
+  shares: number;
+  priceBefore: number;
+  priceAfter: number;
+}
+
+/**
+ * Expected shares for a buy of `amountUsdc` on each side, from the market's own reserves (read
+ * fresh) after the fee. A side is null when its quote fails a guard; the whole result is null
+ * when the market cannot be quoted (missing, settled, ended, empty, or reserves the vault cannot
+ * cover). Callers fall back to their own floor on null.
+ */
+export async function quoteChain(
+  marketAddress: string,
+  amountUsdc: number,
+  feeShare: number
+): Promise<{ YES: ChainQuote | null; NO: ChainQuote | null } | null> {
+  if (!(amountUsdc > 0) || !(feeShare >= 0 && feeShare < 1)) return null;
+  const acc = await client().fetchMarket(new PublicKey(marketAddress));
+  if (!acc || acc.resolved) return null;
+  let x = i80f48ToNumber(acc.reserveYes);
+  let y = i80f48ToNumber(acc.reserveNo);
+  if (!(x > 0) || !(y > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+
+  // Guard 1: the pool cannot hold more of a side than the collateral vault backs.
+  const vault = await connection().getTokenAccountBalance(acc.vault as PublicKey, "confirmed");
+  const vaultMicro = Number(vault.value.amount);
+  if (!(vaultMicro > 0) || Math.max(x, y) > vaultMicro * 1.01 + 1) return null;
+
+  const u = solveU(x, y);
+  const g = u * capitalPhi(u) + phi(u);
+  let lEff = y / g;
+  if (!(lEff > 0) || !Number.isFinite(lEff)) return null;
+
+  // Depth decays as L0·sqrt(T − t): scale the stored state from its last accrual to when the swap lands.
+  const end = asNumber(acc.endTs);
+  const last = asNumber(acc.lastAccrualTs);
+  const remaining = end - (Math.floor(Date.now() / 1000) + QUOTE_LEAD_SECONDS);
+  if (remaining <= 0) return null;
+  const span = end - last;
+  const k = span > 0 ? Math.min(1, Math.sqrt(remaining / span)) : 1;
+  x *= k;
+  y *= k;
+  lEff *= k;
+
+  const price = capitalPhi(u);
+  const net = amountUsdc * (1 - feeShare);
+  const netMicro = net * 10 ** MUSDC_DECIMALS;
+  const one = (side: Side): ChainQuote | null => {
+    const r = estimateSwapOutput(x, y, lEff, netMicro, side === "YES" ? "yes" : "no");
+    const shares = r.output / 10 ** OUTCOME_DECIMALS;
+    const sidePrice = side === "YES" ? price : 1 - price;
+    // Guard 2: a buy returns at least the net amount (one pair per mUSDC) and at most net / price.
+    if (!Number.isFinite(shares) || !(sidePrice > 0)) return null;
+    if (shares < net * 0.999 || shares > (net / sidePrice) * 1.001) return null;
+    return { shares, priceBefore: price, priceAfter: r.priceAfter };
+  };
+  return { YES: one("YES"), NO: one("NO") };
 }
 
 export interface ChainMarket {

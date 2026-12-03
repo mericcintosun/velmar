@@ -7,6 +7,8 @@ import { getRoom as findSeedRoom, rooms as seedRooms } from "@/lib/data/seed";
 import { outcomeFor } from "@/lib/github";
 import { BURNER_START_BALANCE, quoteSwap } from "@/lib/pm-amm";
 import type {
+  ChainQuoteArgs,
+  ChainQuotes,
   ClaimArgs,
   CreateMarketArgs,
   FundedWallet,
@@ -83,6 +85,12 @@ export const fakeAdapter: VelmarAdapter = {
 
   async readMarket(args: ReadMarketArgs): Promise<MarketState | null> {
     // No market account exists for a simulated market.
+    void args;
+    return null;
+  },
+
+  async quoteChain(args: ChainQuoteArgs): Promise<ChainQuotes | null> {
+    // A simulated market has no on-chain depth; the room quotes from the local curve.
     void args;
     return null;
   },
