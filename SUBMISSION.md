@@ -29,7 +29,9 @@ A "will it ship on time?" market on your team's GitHub milestone, priced by the 
 
 ## What was built during the hackathon
 
-Everything in the repository was written during the Perps and Prediction Markets hackathon (December 2026): the Poisson burndown model, the pm-AMM curve and trade replay, the pm-AMM devnet adapter (create, swap with a minimum output, settle, claim), the browser burner wallet flow, keyless GitHub reads and automatic resolution, the divergence chart with its crosshair and Gap view, the Velmar room registry Anchor program (written with unit tests, not deployed), and the web app.
+First commit, a starter template: https://github.com/mericcintosun/velmar/commit/22533f97e7ee6dbe1c040fdca568e306b1a55202 (2026-12-03 15:05 UTC); last commit before the jury fixes: https://github.com/mericcintosun/velmar/commit/bc4a9df (2026-12-03 16:55 UTC).
+
+The first commit is a starter template; Velmar's model, integrations and screens were added in the commits after it, all on 3 December 2026: the Poisson burndown model, the pm-AMM curve and trade replay, the pm-AMM devnet adapter (create, swap with a minimum output, settle, claim), the browser burner wallet flow, keyless GitHub reads and automatic resolution, the divergence chart with its crosshair and Gap view, the Velmar room registry Anchor program (written with unit tests, not deployed), and the web app. Commits were recorded in batches by the build tooling, so several share a timestamp.
 
 ## Open source components
 
@@ -42,6 +44,10 @@ Next.js, React, TypeScript, Tailwind CSS, d3, Motion, zod, @solana/web3.js, @sol
 ## Bounty entry: Best use of the pm-AMM by PREDICT Spark
 
 Velmar enters Best use of the pm-AMM by PREDICT Spark. The pm-AMM is the market itself, not a side feature: every live room is one pm-AMM market on program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y on Solana devnet, opened at the burndown probability and ending at the milestone's due date. lib/adapter/pm-amm-client.ts is the only file that imports @pm-amm/sdk; lib/adapter/real.ts drives create, swap, settle and claim through it, and the room's team price line and transaction list are rebuilt from that market's devnet history. The README "Bounty" section names the code file and quotes both qualification sentences. We understand the prize is a $1,000 investment in the winning project, not a grant.
+
+<!-- PROOF:BEGIN devnetproof -->
+Not run in this build: no full devnet lifecycle has been recorded yet.
+<!-- PROOF:END devnetproof -->
 
 ## Perk: Free Helius RPC for All Hackathon Participants
 
