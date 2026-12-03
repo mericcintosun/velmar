@@ -4,10 +4,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { outcomeFor } from "../lib/github.ts";
-import { githubPollMs, marketEndTs, priceToBps, toRawUnits, winningShares } from "../lib/market-core.ts";
+import { daysBefore, firstBreak, pointAt } from "../lib/divergence-read.ts";
+import { githubPollMs, marketEndTs, priceToBps, swapMinOut, toRawUnits, winningShares } from "../lib/market-core.ts";
 import { fillFromTx, seriesFromFills } from "../lib/market-history.ts";
 
 const NOW = 1_796_000_000; // fixed unix seconds, no wall clock
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
 
 test("opening price clamps to 1%..99% in basis points", () => {
   assert.equal(priceToBps(0.4321), 4321);
@@ -61,6 +63,18 @@ test("human mUSDC to raw 6-decimal units", () => {
   assert.equal(toRawUnits(-5, 6), 0);
 });
 
+test("swap minOut: the chain quote raises the floor, a bad quote never moves it", () => {
+  // Floor: 95% of 20 mUSDC.
+  near(swapMinOut(20, null, 0.95), 19);
+  near(swapMinOut(20, Number.NaN, 0.95), 19);
+  near(swapMinOut(20, -3, 0.95), 19);
+  near(swapMinOut(20, 0, 0.95), 19);
+  // A cheap side: 60 shares expected after the fee, so 95% of 60.
+  near(swapMinOut(20, 60, 0.95), 57);
+  // A quote below the floor keeps the floor.
+  near(swapMinOut(20, 19.6, 0.95), 19);
+});
+
 test("winning shares follow the outcome", () => {
   const bal = { yes: 31.5, no: 12 };
   assert.equal(winningShares("YES", bal), 31.5);
@@ -88,11 +102,50 @@ test("GitHub poll: 60 s for every tab, 20 s for the creator on a demo market, 10
   assert.equal(githubPollMs({ ...base, nowMs: end - 60_000, endMs: end, creator: true, demo: true }), 10_000);
 });
 
+// ---- Divergence reads for the room scrubber ----
+
+const DAY = 86_400_000;
+const T0 = NOW * 1000;
+const SERIES = [
+  { t: T0, model: 0.4, market: null },
+  { t: T0 + DAY, model: 0.42, market: 0.4 },
+  { t: T0 + 2 * DAY, model: 0.45, market: 0.36 },
+  { t: T0 + 3 * DAY, model: 0.48, market: 0.3 },
+  { t: T0 + 4 * DAY, model: 0.5, market: 0.28 },
+];
+
+test("pointAt: nearest point with a team price, earlier one on a tie, null without a price", () => {
+  assert.equal(pointAt(SERIES, T0).t, T0 + DAY); // the first point has no team price
+  assert.equal(pointAt(SERIES, T0 + 2.4 * DAY).t, T0 + 2 * DAY);
+  assert.equal(pointAt(SERIES, T0 + 2.5 * DAY).t, T0 + 2 * DAY);
+  assert.equal(pointAt(SERIES, T0 + 2.6 * DAY).t, T0 + 3 * DAY);
+  assert.equal(pointAt(SERIES, T0 + 99 * DAY).t, T0 + 4 * DAY);
+  assert.equal(pointAt([...SERIES].reverse(), T0 + 1.1 * DAY).t, T0 + DAY);
+  assert.equal(pointAt([{ t: T0, model: 0.5, market: null }], T0), null);
+  assert.equal(pointAt([], T0), null);
+});
+
+test("firstBreak: the first point at or past the threshold, null when the gap never got there", () => {
+  // Gaps: 2, 9, 18, 22 points. 15 points first reached on day 3.
+  assert.equal(firstBreak(SERIES, 0.15).t, T0 + 3 * DAY);
+  // Same comparison as the alarm: exactly at the threshold counts.
+  assert.equal(firstBreak([{ t: T0, model: 0.5, market: 0.25 }], 0.25).t, T0);
+  assert.equal(firstBreak(SERIES, 0.3), null);
+  assert.equal(firstBreak([{ t: T0, model: 0.5, market: null }], 0.15), null);
+  // A NO buy above the model also counts (absolute gap).
+  assert.equal(firstBreak([{ t: T0, model: 0.3, market: 0.5 }], 0.15).t, T0);
+});
+
+test("daysBefore: whole days to the due date, never negative", () => {
+  assert.equal(daysBefore(T0, T0 + 9.3 * DAY), 9);
+  assert.equal(daysBefore(T0, T0 + 0.5 * DAY), 0);
+  assert.equal(daysBefore(T0 + 2 * DAY, T0), 0);
+});
+
 // ---- Fills from token balance changes (swaps emit no event) ----
 
 const KEYS = { usdcMint: "MUSDC", yesMint: "YESMINT", noMint: "NOMINT", authority: "CREATOR" };
 const row = (mint, owner, amount) => ({ mint, owner, amount });
-const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
 
 test("fillFromTx: a YES buy pays 2% and the average fill is the YES price", () => {
   const tx = {
