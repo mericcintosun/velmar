@@ -609,3 +609,104 @@ The runner exports `PROOF_FUNDER_KEYPAIR` (devnet keypair, at least 0.2 SOL), ru
 | `/how` limits cover insider manipulation | Yes: "slow down and collect on NO" under "Play money only, with position limits" (`app/how/page.tsx:150`). |
 | Insider NO objection (product judge) | Partly answered there; no assignee block exists in code. Not claimed. |
 | Empty burner trading without devnet SOL | It cannot while the public airdrop answers 410 (README, "What the live site runs"). |
+
+## Phase 7 (second jury fixes, freeze)
+
+### Goal
+
+Apply the second jury round in text only, make README correct both before and after the runner's funded `npm run proof`, answer the insider question on `/how`, then freeze the code.
+
+### Status
+
+Written by reading and editing files only (Read, Write, Edit, Glob, Grep). Nothing was installed, built, run, tested or sent to devnet. All five slices are written; nothing was cut. The devnet lifecycle is still unproven: the README `lifecycle` block stops at "funding" (airdrop 410), the `market` and `devnetproof` blocks say "Not run in this build", and `lib/data/devnet-proof.json` holds nulls. The code is frozen after this phase; later findings go here.
+
+### Round 2 ledger
+
+- REGRESSION, Slice 1 (settlement link promised by 094fc5d does not exist yet): applied. `README.md` `market` block now says the link under the hero chart is not there yet and appears only after a full proof run records a resolve signature. The sentence sits between the `market` markers, so a complete run removes it. `app/page.tsx` unchanged (already gated on `resolveSig`).
+- REGRESSION, Slice 2 (README "now defaults to real" against the deck's "Trades simulated in browser today"): README side applied. `README.md` "What the live site runs" says the default is `real` (`lib/config.ts:11`), a pasted milestone takes the devnet path, the Proof section records what ran, and the example rooms are priced on the pm-AMM curve with no devnet transaction. "How it works" now dates the airdrop 410 to 3 December 2026 instead of pointing at "the lifecycle proof above". The sentence that the browser flow "has not yet been run against devnet" is kept. The deck side belongs to the farm (rank 2 below).
+- REPEAT, Slice 3 (no recorded devnet create, swap, resolve, claim): `README.md` Addresses row "Velmar demo market (devnet) | not recorded yet | none"; `scripts/proof.mjs` replaces that row (regex `MARKET_ROW`) with the market address, "(script-run proof market)" and an explorer link, only inside `if (complete)` after the README block rewrite. Lifecycle, funding and caps unchanged. Still unproven until the funded run.
+- REPEAT, Slice 4 (build record): `README.md` "Built during the hackathon" has the template line (categories only, no file list, since git could not be read), names the automated build runner and `.farm-commits.json`, and adds file paths to the four stages. Commit links unchanged. `SUBMISSION.md` "What was built" has the same runner sentence; nothing else changed there.
+- REPEAT, Slice 5 (insider question on `/how`): `app/how/page.tsx` first "Limits we state up front" disclosure now titled "Insider risk: play money, capped trades" with the panel's paragraph as a second `<p>`. It says per-wallet limits and the assignee bar are "next"; neither exists in code. `DEMO.md` step 8 does not quote the old title, so it is unchanged.
+
+**Handled by the farm** (verbatim, no task taken here):
+
+- Rank 2 (deck): "Slayt 4'teki \"Trades simulated in browser today\" satırını sil, yerine \"Example rooms: recorded history, priced on the pm-AMM curve\" ve \"Paste your own public milestone: real pm-AMM market on devnet\" yaz. Proof koştuysa slayt 6'ya market adresini ve bir swap imzasını ekle. Koşmadıysa slayt 8'deki \"2 weeks: one devnet market, four signatures\" maddesini README'deki dürüst cümleyle aynı hale getir."
+- Rank 3 (submission-text): "\"Recharts\" yerine \"d3 (components/divergence-chart.tsx)\", \"pm-amm-helpers.ts\" yerine \"lib/adapter/pm-amm-client.ts\", \"useBurnerWallet.ts\" yerine \"lib/burner.ts, lib/wallet-state.ts, components/wallet-panel.tsx\" yaz. Platform formundaki stack alanını da aynı adlarla eşle; FILES'ta olmayan hiçbir isim kalmasın."
+  - Note: Grep over `SUBMISSION.md`, `README.md` and `package.json` finds none of "Recharts", "pm-amm-helpers" or "useBurnerWallet.ts". `useBurnerWallet` is a function in `components/wallet-panel.tsx`, not a file. The builder must check the platform form's stack field by hand.
+- Rank 5, SUBMISSION half (submission-text): "Insider risk: the people who can close the issues are the people trading. Velmar treats that as the signal, not a payout: the price measures what the people doing the work believe, it runs on play mUSDC, and the alarm fires on the gap, not on anyone's position. Position limits per wallet and barring a milestone's assignees from buying NO are next."
+- Rank 6 (submission-text and deck): "Problem paragrafının sonuna tek bir senaryo ekle: \"Example: a maintainer with 12 open issues three weeks before a release opens a room on Monday; by Wednesday the team price sits 18 points under the burndown, and that is the week they cut scope instead of the last one.\" Aynı cümleyi deck slayt 7'ye de koy."
+  - Note: a hypothetical example, not an observed user. It must not be presented as one.
+
+**Left to the builder:** the demo video. No task.
+
+**Repeated, no code change:** the landing settlement link. `app/page.tsx:65` renders it once `resolveSig` in `lib/data/devnet-proof.json` is a non-empty string; it depends on the funded run.
+
+**Declined or could not verify:**
+
+| Judge line | What the repo shows |
+| --- | --- |
+| SDK create, swap, resolve, claim never ran on devnet | True until a complete proof run: README `lifecycle` block stops at "funding" (airdrop 410), `market` block "Not run in this build", `lib/data/devnet-proof.json` all null. |
+| No integration test for the real adapter | Declined: needs devnet funds and new test work after the last code phase. `tests/core.test.mjs` covers pure modules only. |
+| Real mode with a burner holding no SOL | Not verified live. HANDOFF QA round 1 records that the wallet panel says in one sentence that SOL must be sent by hand. |
+| Second user through the room link | Not verified; human two-browser check. |
+| Real GitHub close triggering settlement | Not verified live; only the "Simulate:" path is demonstrable without a devnet market. |
+| Helius key on the live deploy | Not verifiable from the repo. |
+| Registry "contract deploy" check is red | Declined: not in the live flow (README Addresses row "not deployed (not part of the live flow; rooms are pm-AMM markets)"); the rules require no contract. |
+| Event start date | Not recorded in the repo; none written. |
+| Example repos are fictional, no maintainer quote | Declined: only a real person can supply this. None invented. |
+| Why bet against a milestone you control | Answered on `/how` by Slice 5; no enforcement in code, and none claimed. |
+| Live QA crawl is stale | Runner check after redeploy. |
+
+### Verdict per Phase 6 fix
+
+- Registry marked outside the live flow: held (README Addresses row and "Also in the repository" line).
+- Proof script: re-done (Addresses row fill added), still unproven on devnet.
+- Build record: re-done (template line, runner named, file paths).
+- Hero settlement link: regressed per the panel (promised by 094fc5d, never shown), re-done as an honest README sentence inside the `market` block.
+- Demo wording and ledger: held (`DEMO.md` step 1 already says the link appears only if a proof was recorded).
+
+### Decisions
+
+- The Addresses row is filled by a second read and write of README right after the block rewrite, inside the same `try`, only when `complete` is true. If the row is missing, the script logs that and leaves README as it was.
+- The template line names categories README already stated; no individual template files are listed, because git could not be read in this session.
+- `.farm-commits.json` did not exist at the start of this phase; it was written fresh.
+
+### Freeze
+
+- `.gitignore` has `.env*` and `!.env.example`: unchanged.
+- `.env.example` lists `ADAPTER_MODE`, `NEXT_PUBLIC_HELIUS_API_KEY`, `NEXT_PUBLIC_PROGRAM_ID`, `NEXT_PUBLIC_BRAND_FILES` (`lib/config.ts`) and `PROOF_FUNDER_KEYPAIR` (`scripts/proof.mjs`): unchanged.
+- No `<ADD_VIDEO_URL>`, "video" or "pending" line in `README.md` or `SUBMISSION.md`.
+- No long JSON number array (keypair-like) found outside `node_modules` and `.next`.
+- Sameness tripwire greps over `app/`, `components/`, `lib/`, `public/`: no match.
+
+### Failed attempts
+
+None run (no commands available).
+
+### Files changed
+
+`README.md`, `scripts/proof.mjs`, `SUBMISSION.md`, `app/how/page.tsx`, `HANDOFF.md`, `.farm-commits.json` (new).
+
+### Commands run
+
+None.
+
+### Open questions
+
+1. `winningSide` must read 2 after the NO resolve; otherwise `sideFrom` in `lib/adapter/pm-amm-client.ts` is wrong and the settlement claim must not be submitted as is.
+2. Whether 0.1 SOL covers rent and fees for the fresh proof keypair is still unmeasured.
+
+### Next best step
+
+The funded `npm run proof`. It is the single most valuable remaining action.
+
+### Runner and human checklist (Phase 7)
+
+1. Human, before the run: a devnet-only keypair with at least 0.2 SOL (https://faucet.solana.com/), exported as `PROOF_FUNDER_KEYPAIR`. Never on Vercel, never in `.farm-live.json`. Allow at least 9 minutes.
+2. Runner: `npm run build` passes with zero TypeScript errors; `npm test` passes.
+3. On a complete `npm run proof`: four signatures in README, the Addresses row filled, the SUBMISSION `devnetproof` block filled, `lib/data/devnet-proof.json` filled, and `winningSide` reads 2. If not 2, do not submit the settlement claim as is.
+4. Commit those files, redeploy, check that `/` shows the settlement link at 390 and 1440 wide.
+5. Check `/how` and the example room on the live URL for console errors.
+6. Human: compare `git show --name-only 22533f9` with the README template line; check the event start date; check the form's stack field.
+7. Human: repeat the sameness greps.
+8. Commits per fix, closing commit `faz-7: second jury fixes and freeze`, tag `v0.1-hackathon` created and pushed. Then the code is frozen.
