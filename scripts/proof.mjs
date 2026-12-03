@@ -21,7 +21,12 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readmePath = join(root, "README.md");
 
-const RPC = "https://api.devnet.solana.com";
+// Same rule as lib/config.ts: Helius devnet when NEXT_PUBLIC_HELIUS_API_KEY is set (the public
+// devnet airdrop answers 410), else the public devnet RPC. Only RPC_LABEL is ever printed, never the key.
+const HELIUS_KEY = process.env.NEXT_PUBLIC_HELIUS_API_KEY ?? "";
+const RPC = HELIUS_KEY ? `https://devnet.helius-rpc.com/?api-key=${HELIUS_KEY}` : "https://api.devnet.solana.com";
+const RPC_LABEL = HELIUS_KEY ? "Helius devnet RPC" : "https://api.devnet.solana.com";
+const redact = (s) => (HELIUS_KEY ? s.split(HELIUS_KEY).join("<key>") : s);
 const PROGRAM = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
 const TIMEOUT_MS = 10_000;
 const RETRIES = 1;
@@ -65,7 +70,7 @@ async function devnetBlock() {
     const list = Array.isArray(sigs.result) ? sigs.result : [];
     const newest = list[0];
     const lines = [
-      `Checked ${stamp()} against ${RPC} by \`npm run proof\`.`,
+      `Checked ${stamp()} against ${RPC_LABEL} by \`npm run proof\`.`,
       "",
       `- \`getAccountInfo\` ${PROGRAM}: executable ${acct.executable}, owner ${acct.owner}, ${info.ms} ms.`,
       `- \`getSignaturesForAddress\` (limit 5): ${list.length} signatures, ${sigs.ms} ms${newest ? `, newest ${newest.signature.slice(0, 16)}... in slot ${newest.slot}` : ""}.`,
@@ -74,7 +79,7 @@ async function devnetBlock() {
     ];
     return lines.join("\n");
   } catch (e) {
-    return `Not run in this build: devnet RPC did not answer (${e instanceof Error ? e.message : "unknown"}, ${stamp()}).`;
+    return `Not run in this build: devnet RPC did not answer (${e instanceof Error ? redact(e.message) : "unknown"}, ${stamp()}).`;
   }
 }
 
@@ -114,14 +119,30 @@ const SWAP_MICRO = 5_000_000; // 5 mUSDC
 const SWAP_MIN_OUT_MICRO = 4_750_000; // a NO buy at ~38% returns ~12.9 NO; 4.75 is a loose floor
 
 /** Short, our own words around a provider message's first line. Never includes key material. */
-const why = (e) => (e instanceof Error ? e.message.split("\n")[0].slice(0, 140) : "unknown error");
+const why = (e) => (e instanceof Error ? redact(e.message.split("\n")[0]).slice(0, 140) : "unknown error");
 
 async function lifecycleSteps(progress) {
   const require = createRequire(import.meta.url);
   // One copy of each package through require, so PublicKey checks match inside the SDK.
-  const web3 = require("@solana/web3.js");
-  const anchor = require("@anchor-lang/core");
-  const sdk = require("@pm-amm/sdk");
+  // bigint-buffer (pulled in by @solana/spl-token) prints a console.warn when its optional
+  // native addon was not compiled at install time (no node-gyp toolchain on this machine). Its
+  // pure JS path gives the same results, so the note is recorded in the block, not on stderr.
+  const warn = console.warn;
+  console.warn = (...args) => {
+    if (typeof args[0] === "string" && args[0].startsWith("bigint: Failed to load bindings")) {
+      progress.bigintPureJs = true;
+      return;
+    }
+    warn(...args);
+  };
+  let web3, anchor, sdk;
+  try {
+    web3 = require("@solana/web3.js");
+    anchor = require("@anchor-lang/core");
+    sdk = require("@pm-amm/sdk");
+  } finally {
+    console.warn = warn;
+  }
   const { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, VersionedTransaction } = web3;
 
   const conn = new Connection(RPC, "confirmed");
@@ -215,12 +236,20 @@ async function lifecycleBlock() {
   if (progress.market) done.push(`- \`createMarket\` (${MARKET_SECONDS} s, initialPriceBps ${INITIAL_PRICE_BPS}, ${LIQUIDITY_USDC} mUSDC): market ${progress.market}, signature ${progress.createSig}.`);
   if (progress.swapSig) done.push(`- \`swap\` usdcToNo, 5 mUSDC: signature ${progress.swapSig}.`);
 
+  const bigintNote = progress.bigintPureJs
+    ? ["", "Note: bigint-buffer's optional native addon was not compiled on this machine, so its pure JS path was used; results are the same."]
+    : [];
+
   if (!outcome.ok) {
     const reason = outcome.capped ? `the run passed the ${LIFECYCLE_CAP_MS / 1000} s cap` : outcome.reason;
-    return [`Not run in this build: ${reason} (${stamp()}, ${ms} ms).`, ...(done.length ? ["", "Steps that did complete before it stopped:", "", ...done] : [])].join("\n");
+    return [
+      `Not run in this build: ${reason} (${stamp()}, ${ms} ms, RPC: ${RPC_LABEL}).`,
+      ...(done.length ? ["", "Steps that did complete before it stopped:", "", ...done] : []),
+      ...bigintNote,
+    ].join("\n");
   }
   return [
-    `Ran ${stamp()} against ${RPC} by \`npm run proof\`, with a fresh in-memory keypair ${progress.wallet} (its secret is never printed).`,
+    `Ran ${stamp()} against ${RPC_LABEL} by \`npm run proof\`, with a fresh in-memory keypair ${progress.wallet} (its secret is never printed).`,
     "",
     `- Funding: devnet airdrop ${progress.airdrop.slice(0, 16)}..., PREDICT faucet HTTP ${progress.faucetStatus}, ${progress.usdc} mUSDC on the keypair.`,
     ...done,
@@ -228,6 +257,7 @@ async function lifecycleBlock() {
     `- Measured: ${ms} ms for the whole block.`,
     "",
     "Not resolved here: `resolveMarket` is authority-only and accepted only after the market's end, so this block does not wait the 360 s. The browser flow (creator tab settles at the end, winner claims) is the manual check in HANDOFF.md.",
+    ...bigintNote,
   ].join("\n");
 }
 
