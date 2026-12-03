@@ -46,7 +46,8 @@ Navigation: the header has two links (Rooms -> `/forecast`, Method -> `/how`) pl
 - `lib/data.ts`: re-export barrel of `./data/seed` and the room types, so old `@/lib/data` imports still work. Pages and components must not import `rooms` or `getRoom` from it; they go through the adapter.
 - `lib/adapter/index.ts`: `getAdapter()` and `adapterMode()`; real only when `ADAPTER_MODE === "real"`.
 - `lib/adapter/fake.ts`: the fake adapter (all nine members), plus `closeIssues` (pure) and `simulateMilestoneClose` for the demo buttons. Wallet label `demo-wallet`.
-- `lib/adapter/real.ts`: every method throws `Real adapter lands in Phase 2`.
+- `lib/adapter/real.ts`: pm-AMM on devnet for live GitHub rooms (Phase 2); seed rooms delegate to the fake adapter. `lib/adapter/pm-amm-client.ts` is the only `@pm-amm/sdk` importer.
+- `lib/config.ts` (all env and constants), `lib/errors.ts`, `lib/schemas.ts` (zod), `lib/market-core.ts` (pure rules, tested), `lib/burner.ts` (browser keypair), `app/api/faucet/route.ts`.
 - `lib/api.ts`: `apiOk`, `apiFail`, `apiCaught`, `readBody` for route handlers (server only).
 - `app/api/rooms`, `app/api/rooms/[id]`, `app/api/preview` (GET); `app/api/market`, `app/api/trade`, `app/api/resolution` (POST, empty body answers for the featured room at `SEED_NOW`).
 - `lib/model.ts`: Poisson burndown (`modelAt`), `buildSeries` (replays trades through the pm-AMM curve), `divergence` (15-point alarm), formatters.
@@ -97,6 +98,75 @@ Mocked (each one method in `lib/adapter/fake.ts`, marked `TODO: swap mock for ..
   Velmar
 </Link>
 ```
+
+## Phase 2 (real pm-AMM market on devnet)
+
+### Goal
+
+Make the pm-AMM market lifecycle (create, swap, resolve, claim) real on Solana devnet, program `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, mUSDC mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, for live GitHub rooms. DEMO.md step 6 becomes real for a live room: the milestone closes on GitHub, the room settles its market with nobody pressing a button, the winner claims.
+
+### Open questions (read first)
+
+1. **Early resolution is assumed NOT allowed.** Research says the creator resolves only after `end_ts`. `@pm-amm/sdk` was not in `node_modules` during this session, so the IDL could not be read. Velmar therefore never sends a settlement before the market end (`SETTLE_ONLY_AFTER_END = true` in `lib/config.ts`). After the milestone closes, the room shows "Milestone closed on GitHub. The pm-AMM allows settlement from <time>." and the creator's tab settles at that time. README, DEMO.md, `/how` and the landing band no longer say "within seconds of the close". If the IDL turns out to allow early settlement, set the flag to `false` and restore the faster wording.
+2. **Initial price parameter not verified.** `lib/adapter/pm-amm-client.ts` passes `initialPrice` (the burndown probability, clamped to 0.01..0.99) to `send.createMarket`. If the build reports that the field does not exist: drop it from the call and set `OPENING_PRICE = "program-default"` in the same file. `MarketHandle.openingPrice` carries that value, but the UI does not show it yet; add one line to the room notice ("opened at the program's default price") when you flip it. The labelled opening swap alternative was not built.
+3. **Every SDK name is a guess.** The block comment at the top of `lib/adapter/pm-amm-client.ts` lists each assumed import, constructor, method, argument and account field. The repair round should read `node_modules/@pm-amm/sdk` (`package.json`, `.d.ts`, IDL) and correct that file only; nothing else imports the SDK. If a call cannot be typed, make that function throw `new AppError("not_configured", "<honest hint>")`; seed rooms keep the fake path.
+4. **Dependency versions need pinning.** `@pm-amm/sdk` and `@anchor-lang/core` are `latest`; `@solana/spl-token` `^0.4.0`, `zod` `^3.23.8`. Whether `@pm-amm/sdk` is published on npm was not verified; if `npm install` fails on it, that is the cut-protocol case: remove the two packages and make `pm-amm-client.ts` functions throw `not_configured`.
+5. **PREDICT faucet body.** `app/api/faucet/route.ts` sends `{ wallet, address }` because the expected field name was not readable. Check the faucet's answer on the first run.
+6. **Outcome token decimals and program.** Balances assume YES/NO mints use 6 decimals and the classic SPL Token program (associated token addresses). If they are Token-2022, pass the program id to `getAssociatedTokenAddressSync` in `lib/burner.ts`.
+7. **Faucet amount vs liquidity.** Opening a market puts `MARKET_LIQUIDITY_USDC = 50` mUSDC in. If the faucet gives less, lower it in `lib/config.ts`.
+8. **Priority fee.** `PRIORITY_FEE_MICROLAMPORTS` is defined in `lib/config.ts` but not passed to the SDK, because no option name was known.
+9. **Buffer polyfill.** Not added. If the browser console says `Buffer is not defined` when the SDK loads, add the `buffer` package and set `globalThis.Buffer` as the first import of `pm-amm-client.ts`.
+10. Still open from Phase 1: the seed issue title "Benchmark harness for range scans" uses a banned word.
+
+### Status
+
+Written by reading and editing files only. Nothing was installed, built, run or sent to devnet in this session. Every on-chain call is **written, not executed**.
+
+- Real (in real mode, live GitHub rooms): `fundWallet` (burner keypair in localStorage, one devnet airdrop attempt, PREDICT mUSDC faucet through `POST /api/faucet`), `createMarket`, `executeSwap`, `readMarket`, `checkResolution` (GitHub in the browser), `resolveMarket` (creator burner only, after the market end, chain read first), `claimWinnings`.
+- Still fixtures: every seed room in both modes (all methods delegate to `fakeAdapter`), and every room in fake mode. `listRooms` and `getRoom` return the seed rooms in both modes (live rooms are read from GitHub in the browser).
+- No `notYet()` left in `lib/adapter/real.ts`.
+- `requiredEnv` is empty because devnet reads, the faucet and browser burner signing need no server secret. `.farm-live.json` lists no env names (`requiredEnv: []`, `optionalEnv: []`).
+
+### Decisions
+
+- `lib/config.ts` is the only app module reading `process.env`. It also holds the program id, mint, faucet URL, RPC URLs, timeouts, market timing and the `[core]` log helper. `assertDevnet` rejects any RPC URL that is not a devnet URL.
+- RPC calls go through a custom `fetch` in `lib/solana.ts`: 10 s timeout, one retry for reads, never a retry for `sendTransaction`. web3.js rate-limit retries are off. Before any settlement or claim the adapter reads the market account, so a transaction with an unknown status is never sent twice; failed swaps re-read the market before the next trade. Settlement is attempted at most twice per page load.
+- `real.ts` loads `pm-amm-client.ts`, `burner.ts` and `solana.ts` with `await import()` inside methods.
+- The market address travels as `?m=` on the room URL. The room checks the market's mint (must be devnet mUSDC) and end time (must not be after the milestone's due date); otherwise it says the link points at a different market.
+- With a market, the room polls `readMarket` every 5 s while visible (interval cleared on hidden and unmount). Team price, balances and resolved status come from the chain; local trades are not replayed on top. The chart's team line is the prices this tab has polled.
+- Resolved status for a live market comes from the chain. On load, the GitHub read already tells whether the milestone closed; if the chain is unresolved, the room settles it (after a reload too).
+- GitHub poll for a live market: 60 s, 10 s within 2 minutes of the YES deadline. The YES deadline is the market end for a short demo market, otherwise `due_on`.
+- Swap slippage: `minOut` is 95% of the amount in raw units (a buy of N mUSDC returns at least about N shares below a price of 1), so the SDK's math module is not needed for the bound. The quote on screen is the local curve from the fresh on-chain price.
+- Failures are `{ ok: false, mode, error: ErrorCode, hint }`. `lib/errors.ts` maps anything thrown to our own hints; provider text never passes through.
+- The market label follows `adapter.mode` and the room source: "pm-AMM on Solana devnet" or "Sample data, simulated market: no devnet transaction." (`lib/market-core.ts`).
+
+### Failed attempts
+
+None run. The SDK could not be read (not in `node_modules`), so the SDK calls are typed guesses; see Open questions 3.
+
+### Files changed
+
+New: `lib/config.ts`, `lib/errors.ts`, `lib/schemas.ts`, `lib/market-core.ts`, `lib/burner.ts`, `lib/adapter/pm-amm-client.ts`, `app/api/faucet/route.ts`, `tests/core.test.mjs`, `scripts/proof.mjs`, `.farm-live.json`, `.farm-commits.json`.
+
+Changed: `lib/types.ts`, `lib/api.ts`, `lib/solana.ts`, `lib/pm-amm.ts`, `lib/brand-files.ts`, `lib/adapter/index.ts`, `lib/adapter/fake.ts`, `lib/adapter/real.ts`, `app/api/market/route.ts`, `app/api/trade/route.ts`, `app/api/resolution/route.ts`, `app/forecast/[id]/page.tsx`, `app/layout.tsx`, `app/how/page.tsx`, `app/page.tsx` (one headline sentence), `components/forecast-workspace.tsx`, `components/room-view.tsx`, `package.json`, `.env.example`, `.gitignore`, `README.md`, `DEMO.md`, `CLAUDE.md`, `HANDOFF.md`.
+
+### Commands run
+
+None.
+
+### Manual checklist (human)
+
+1. `npm view @pm-amm/sdk`; then `npm install`, `npm run build`, `npm test` (Node 22.7+), `npm run proof`.
+2. Set `ADAPTER_MODE=real` on Vercel. Optional: `NEXT_PUBLIC_HELIUS_API_KEY` (it is visible in the browser, so restrict it to the Vercel domain in the Helius dashboard).
+3. Hold about 0.1 devnet SOL from https://faucet.solana.com/. Open `/forecast` in two browser profiles; each shows its burner address. If the airdrop is refused, send about 0.05 SOL to each and press "Check balance again". mUSDC comes from the PREDICT faucet, once per wallet per hour.
+4. Check whether GitHub accepts a time for milestone due dates, or only a date. Either way, use "Short demo market (ends in 6 minutes)".
+5. Profile A: paste a public milestone you control, tick the short demo market, open it. Save the explorer link. Copy the room link.
+6. Profile B: open the link, buy 20 mUSDC of NO. Both screens move within one 5 s poll.
+7. Close the milestone on GitHub before the market end. Profile A shows the settlement time, then settles YES by itself; profile B flips from the chain. The YES holder claims. Save every explorer link.
+
+### Next best step
+
+Repair round: read `node_modules/@pm-amm/sdk` and correct `lib/adapter/pm-amm-client.ts` (names, argument shapes, account fields, initial price, whether settlement before `end_ts` is allowed). Then run the manual checklist.
 
 ## Phase 1 (walking skeleton, demo contract and adapter seam)
 
