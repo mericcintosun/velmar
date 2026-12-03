@@ -1,21 +1,40 @@
 // Solana devnet reads. Real calls from the first commit:
 //  - keyed path: Helius devnet RPC when NEXT_PUBLIC_HELIUS_API_KEY is set (hackathon perk),
 //  - keyless path: Solana's public devnet RPC otherwise. Same functions, both paths.
+// Every RPC URL comes from lib/config.ts and passes assertDevnet: no path reaches mainnet.
 
-import { Connection, PublicKey, clusterApiUrl } from "@solana/web3.js";
-import { PM_AMM_PROGRAM_ID } from "@/lib/pm-amm";
+import { Connection, PublicKey } from "@solana/web3.js";
+import { OUTBOUND_RETRIES, OUTBOUND_TIMEOUT_MS, PM_AMM_PROGRAM_ID, VELMAR_PROGRAM_ID, rpcEndpoint } from "@/lib/config";
 
-const HELIUS_KEY = process.env.NEXT_PUBLIC_HELIUS_API_KEY;
-const VELMAR_PROGRAM_ID = process.env.NEXT_PUBLIC_PROGRAM_ID;
+export { rpcEndpoint };
 
-export function rpcEndpoint(): { url: string; label: string } {
-  if (HELIUS_KEY) return { url: `https://devnet.helius-rpc.com/?api-key=${HELIUS_KEY}`, label: "Helius devnet RPC" };
-  return { url: clusterApiUrl("devnet"), label: "public devnet RPC" };
-}
+/**
+ * fetch for the RPC connection: the configured timeout on every call and exactly one retry
+ * for reads. sendTransaction is never retried here: a send whose status is unknown is
+ * checked on chain by the caller before anything is sent again.
+ */
+const rpcFetch: typeof fetch = async (input, init) => {
+  const body = typeof init?.body === "string" ? init.body : "";
+  const isSend = body.includes('"sendTransaction"');
+  const tries = isSend ? 1 : 1 + OUTBOUND_RETRIES;
+  let last: unknown = null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(input, { ...init, signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS) });
+      if (res.status >= 500 && i < tries - 1) continue;
+      return res;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last instanceof Error ? last : new Error("RPC request failed");
+};
 
 let shared: Connection | null = null;
 export function connection(): Connection {
-  if (!shared) shared = new Connection(rpcEndpoint().url, "confirmed");
+  if (!shared) {
+    shared = new Connection(rpcEndpoint().url, { commitment: "confirmed", fetch: rpcFetch, disableRetryOnRateLimit: true });
+  }
   return shared;
 }
 

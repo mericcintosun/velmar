@@ -8,11 +8,11 @@
 // unit of liquidity left and the LP is protected from last-hour certainty.
 // That is exactly the shape of a "will this milestone ship by its due date" market.
 
+import { PM_AMM_PROGRAM_ID } from "@/lib/config";
 import type { Side, SwapQuote } from "@/lib/types";
 
 export type { SwapQuote };
-
-export const PM_AMM_PROGRAM_ID = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
+export { PM_AMM_PROGRAM_ID };
 export const BURNER_START_BALANCE = 100;
 export const MAX_TRADE = 50;
 

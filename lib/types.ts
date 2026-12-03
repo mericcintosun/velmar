@@ -46,16 +46,57 @@ export interface Room {
 
 export type AdapterMode = "fake" | "real";
 
+export type ErrorCode =
+  | "invalid_input"
+  | "upstream_timeout"
+  | "upstream_error"
+  | "parse_failure"
+  | "not_configured"
+  | "room_not_found"
+  | "room_resolved"
+  | "insufficient_funds";
+
 /** The one response shape every route under app/api returns. */
 export type ApiResult<T> =
   | { ok: true; mode: AdapterMode; data: T }
-  | { ok: false; mode: AdapterMode; error: { code: string; message: string } };
+  | { ok: false; mode: AdapterMode; error: ErrorCode; hint: string };
 
 export interface MarketHandle {
   roomId: string;
   marketAddress: string | null;
   signature: string | null;
   simulated: boolean;
+  /** Unix seconds the market ends (null when simulated). */
+  endTs: number | null;
+  /**
+   * Where the opening price came from: the burndown model passed to the program, or the
+   * program's own default because it takes no initial price. null when simulated.
+   */
+  openingPrice: "model" | "program-default" | null;
+}
+
+/** A pm-AMM market account as one room sees it, read from devnet. */
+export interface MarketState {
+  address: string;
+  /** YES price, 0 to 1. */
+  price: number;
+  /** Unix seconds. */
+  endTs: number;
+  resolved: boolean;
+  outcome: Side | null;
+  /** Market authority (the creator burner), base58. */
+  authority: string;
+  /** Collateral mint, base58. */
+  mint: string;
+  /** This browser's burner balances, human units. */
+  yes: number;
+  no: number;
+  usdc: number;
+}
+
+export interface ReadMarketArgs {
+  roomId: string;
+  marketAddress: string | null;
 }
 
 export interface SwapQuote {
@@ -68,7 +109,14 @@ export interface SwapQuote {
 
 export interface FundedWallet {
   address: string;
+  /** mUSDC, human units. */
   balance: number;
+  /** SOL for fees, or null when simulated. */
+  sol: number | null;
+  /** True when the burner holds too little SOL and the one airdrop attempt failed. */
+  needsSol: boolean;
+  /** What happened with the faucets, in words (null when nothing to say). */
+  hint: string | null;
   simulated: boolean;
 }
 
@@ -76,7 +124,7 @@ export interface CreateMarketArgs {
   roomId: string;
   question: string;
   seedPrice: number;
-  /** Unix seconds: the milestone's due date. */
+  /** Unix seconds: the milestone's due date, or now + the demo length. */
   endTs: number;
   liquidity: number;
 }
@@ -88,6 +136,8 @@ export interface SwapArgs {
   price: number;
   liquidity: number;
   msLeft: number;
+  /** The pm-AMM market for live rooms in real mode. */
+  marketAddress?: string | null;
 }
 
 export type SwapResult = SwapQuote & { signature: string | null };
@@ -110,21 +160,28 @@ export interface ResolveArgs {
   roomId: string;
   outcome: Side;
   closedAt: string | null;
+  marketAddress?: string | null;
 }
 
 export interface ClaimArgs {
   roomId: string;
   shares: number;
+  marketAddress?: string | null;
 }
 
-/** Every market action Velmar needs. Fake today, the pm-AMM SDK in Phase 2. */
+/**
+ * Every market action Velmar needs. The fake adapter simulates all of them; the real one
+ * calls the pm-AMM on devnet for live GitHub rooms and delegates seed rooms to the fake one.
+ */
 export interface VelmarAdapter {
   mode: AdapterMode;
   listRooms(): Promise<Room[]>;
   getRoom(id: string): Promise<Room | null>;
-  fundWallet(): Promise<FundedWallet>;
+  /** Funds this browser's wallet for one room (seed rooms get the simulated wallet). */
+  fundWallet(args?: { roomId?: string }): Promise<FundedWallet>;
   createMarket(args: CreateMarketArgs): Promise<MarketHandle>;
   executeSwap(args: SwapArgs): Promise<SwapResult>;
+  readMarket(args: ReadMarketArgs): Promise<MarketState | null>;
   checkResolution(args: ResolutionArgs): Promise<ResolutionCheck>;
   resolveMarket(args: ResolveArgs): Promise<{ signature: string | null }>;
   claimWinnings(args: ClaimArgs): Promise<{ payout: number; signature: string | null }>;
