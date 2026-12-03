@@ -1,127 +1,135 @@
 # Velmar
 
-A "will it ship on time?" market for your team's GitHub milestone. The burndown sets the opening price, the team's trades correct it, and the market settles itself on Solana once the milestone closes and the market's end time arrives.
+Velmar opens a "will it ship on time?" market on a team's GitHub milestone: the burndown sets the opening price, the team's trades on a Solana pm-AMM correct it, and the market settles itself once the milestone closes and the market's end time arrives. Standups say "on track" until the last week; the team's money says what people actually think, early enough to act on it.
 
-> Live demo: https://velmar-seven.vercel.app
+**Live demo:** https://velmar-seven.vercel.app. Click "Open the example room", then follow the seed walkthrough in `DEMO.md` (step 5 is the crosshair and the Gap view, step 7 is the room settling itself).
 
-## The problem
+**What the live site runs:** on 3 December 2026 the live footer read "Sample data, simulated market: no devnet transaction." for every room, which means the deployment runs the simulated market (`ADAPTER_MODE` is not `real`). The footer names the current mode in one sentence on every page; read it there after any redeploy.
 
-Engineering managers forecast release dates by asking "are we on track?" at standup. Under social pressure everyone says yes, and the real risk shows up in the final week. Internal prediction markets fix this: Google ran Prophit and Gleangen, JetBrains ran JetPredict, and studies of corporate markets found their prices well calibrated. Those were tools large companies built for themselves. A ten-person team or an open source maintainer has no way to open a market tied to their own GitHub milestone that settles without anyone touching it.
+## Try it in 60 seconds
 
-## The solution
+1. Open https://velmar-seven.vercel.app. The first screen is the burndown and team price chart for Harbor v2.4.0; press Loam or Quill to redraw it.
+2. Click "Open the example room", then "Open the market at N%".
+3. In the room, enter 20 and click "Buy NO". The team price drops and the divergence alarm shows the gap in points.
+4. Drag across the chart, or move the slider under it: the sentence names the date, both percentages and the gap. Press **Gap**: the two lines morph into the gap in points around zero.
+5. Click "Simulate: close the milestone on GitHub". Within one 3 second poll the room resolves YES by itself. Click "Claim".
 
-Paste a milestone link. Velmar reads the milestone and its issues from the public GitHub API (no key), takes the closed issues' `closed_at` times and fits a closure rate, lambda. The chance that the N open issues all close before `due_on` is the Poisson probability of at least N closures in the days left. On the seed room Harbor v2.4.0 that is 14 closed, 8 open and 9.3 days left.
+## How it fits together
 
-That probability becomes the opening price of a pm-AMM market whose end time is the milestone's due date. Teammates open the invite link, get a burner wallet funded with devnet play mUSDC (on a live room, whatever PREDICT's devnet faucet sends; in the simulated seed rooms, a simulated wallet that starts at 100 mUSDC), and buy YES or NO in trades of up to 50 mUSDC. The room shows two numbers side by side: what the issue list says and what the team's money says. When they drift 15 points apart, an alarm fires: someone is pricing a risk nobody said out loud.
-
-When the milestone closes on GitHub, the room notices on its own (every live room's tab checks GitHub once a minute; the creator's tab checks every 20 seconds on a short demo market and every 10 seconds in the last two minutes, which keeps a rehearsal inside GitHub's keyless 60 requests an hour) and the creator's tab settles the market on chain. Velmar sends that settlement once the market's end time has passed, so for a live rehearsal there is a "Short demo market" that ends 6 minutes after it opens. Winners claim. Nobody presses a settle button.
-
-### Status of this build
-
-With `ADAPTER_MODE=real`, rooms for a live GitHub milestone run on the pm-AMM program on Solana devnet: opening the market, swaps, settlement and claims are devnet transactions signed by a burner keypair kept in the browser's localStorage, funded with mUSDC from PREDICT's devnet faucet (through `POST /api/faucet`) and with SOL from one devnet airdrop attempt. A burner has no wallet popup, so opening a market and every trade ask for an in-app Confirm or Cancel first. The market address travels in the room link (`?m=`), so a teammate's browser reads the same market; prices, balances and settled status come from the chain every 5 seconds while the tab is visible.
-
-Each live trade is quoted from the market's own depth: `quoteChain` in `lib/adapter/pm-amm-client.ts` reads the reserves fresh, derives the effective liquidity from them, and runs the SDK's `estimateSwapOutput` after the 2% fee. The swap refuses to fill below the larger of 95% of the amount and 95% of that quote. The reserves' fixed-point scale is not documented by the SDK, so a quote is used only if it passes two guards (the reserves fit inside the market's collateral vault, and the shares sit between the net amount and net amount divided by the price); otherwise the floor applies and the screen falls back to the local-curve estimate and says so.
-
-The divergence chart in a room has a crosshair: drag across it, or move the slider under it, and the page says what the burndown and the team said at that point, and when the team first broke 15 points away from the burndown.
-
-The team price line is rebuilt from the market's own devnet history: the opening price, then each trade's average fill price (read from the trader's token balances in each transaction, because pm-AMM swaps emit no event), then the current price. The Transactions list comes from the same history, so it is the same in every browser and after a reload. Issues closed on GitHub move the model line: the room re-reads the issue list when GitHub's issue counts change. The code is written against `@pm-amm/sdk` 0.2.0 as installed; the browser flow has not yet been run against devnet. HANDOFF.md lists the manual check, and `npm run proof` runs one create and swap from Node (block below).
-
-Simulated, and labeled "Sample data, simulated market: no devnet transaction." on screen: every room in fake mode (the default), and the seed rooms in both modes, because they have no GitHub milestone. Their "Simulate:" buttons stand in for closing issues and the milestone on GitHub.
-
-Not done: the Velmar room registry program in `contracts/` is not deployed and not called (`open_room`, `record_outcome`).
-
-### Where the data lives
-
-The step's proof is the chain. Live market state and its history are read from devnet; there is no database and no mirror of the chain. Seed rooms come from constants in `lib/data/seed.ts`, held in memory. The browser's localStorage holds two things: the burner key and the last market address opened per room (offered as a link, never an automatic redirect, with a "Forget it" control). `lib/store.ts` is the only wrapper for history and room memory. We considered a KV store (rejected: no shared mutable state lives outside the chain) and Postgres (rejected: nothing needs relational reads). So there are no migrations, no schema push, no store secret and no new `NEXT_PUBLIC_` variable.
-
-### Reset and funding for a rehearsal
-
-- `npm run demo:reset` rewrites `fixtures/seed.json`, checks it has rooms, and prints what resets. Seed rooms reset on reload. Devnet markets cannot be deleted, and each rehearsal opens a new market on the milestone's current state, so the chain part is a no-op. Reopen the GitHub milestone and its issues by hand after a finished live run.
-- `node scripts/demo-fund.mjs <funder-keypair.json> <burner address> [...]` sends 0.05 devnet SOL to each burner (devnet RPC only, prints the signatures, never copies the keypair). mUSDC comes from the faucet when each browser sets up its burner before recording, once per wallet per hour; every new market takes 50 mUSDC.
-
-Real in both modes: keyless GitHub reads from the browser, the Poisson model, the pm-AMM price curve, and the devnet reads on the room page and `/how`.
-
-## How it uses the sponsor tech
-
-- **$PREDICT pm-AMM (core).** Each live room is one pm-AMM market on program `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` (devnet, mUSDC mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`): `lib/adapter/pm-amm-client.ts` is the only file that imports `@pm-amm/sdk`, and `lib/adapter/real.ts` drives create, swap, settle and claim through it. The market ends at the milestone's due date (the program allows 5 minutes to 30 days, so later due dates use the short demo market) and opens at the burndown probability through the SDK's `initialPriceBps`, clamped to 1% to 99%. A mUSDC buy pays a 2% fee, half to the protocol DAO and half to the market creator. Pricing follows the pm-AMM invariant, YES price `Phi((y - x) / (L * sqrt(T - t)))`; `lib/pm-amm.ts` implements the curve for quotes and for the simulated seed rooms. Liquidity shrinks with the square root of the time left, which suits a deadline market: most of the information arrives in the last two days, and the pool stops handing out depth exactly when insiders know the most.
-- **Solana devnet.** Burner wallets, the mUSDC faucet and every market transaction run on devnet; all RPC URLs come from `lib/config.ts` and are checked to be devnet URLs. Every room page also reads the pm-AMM program account and its latest transactions. A small Anchor program (`contracts/`, Anchor 0.30, not deployed or called in this build) is written to record each room's milestone, market, due date, opening model price and GitHub outcome under PDA `["room", sha256("owner/repo#n")]`.
-- **Helius RPC.** With `NEXT_PUBLIC_HELIUS_API_KEY` set, the 5 second market and history poll in `lib/solana.ts` (and every other devnet read and send) goes through Helius devnet; without it, the public devnet RPC. The key is visible in the browser, so restrict it to your domain in the Helius dashboard.
-- **GitHub REST API.** Keyless, from the browser. Two requests to read a milestone, one per resolution check. Never called from the server.
-
-## Bounty
-
-| Bounty | Prize | Slots | Required tech | Code file | DEMO step |
-| --- | --- | --- | --- | --- | --- |
-| Best use of the pm-AMM by PREDICT Spark | $1,000 | 1 | $PREDICT pm-AMM, Solana | lib/adapter/pm-amm-client.ts | Live devnet variant steps 1, 2, 3, 4 and 6 |
-
-The bounty asks, verbatim: "The pm-AMM must be a core part of the product, not a side feature or a mock" and "Working code with a public repo and a short demo". The prize is a $1,000 investment in the winning project, not a grant.
-
-In Velmar the pm-AMM is the market: deleting `lib/adapter/pm-amm-client.ts` breaks the live variant's open, trade, settle and claim steps (`lib/adapter/real.ts` loads it for `createMarket`, `executeSwap`, `quoteChain`, `readMarket`, `resolveMarket` and `claimWinnings`), and the room's team line and Transactions list come from that market's devnet history. Program ids, the mint and what the burner signs are listed in `SECURITY.md`.
-
-## Tech stack
-
-Next.js 15 (App Router), TypeScript, Tailwind CSS v4, shadcn-style primitives, d3 (scales and shapes) and Motion (line draw) for charts, zod for request validation, Vercel. Solana client: `@solana/web3.js` 1.x, `@solana/spl-token` 0.4, `@pm-amm/sdk` 0.2 and `@anchor-lang/core` 1.2 (the SDK's Anchor client). Contract crate: `anchor-lang` 0.30.1 in `contracts/`.
-
-Open source components used: Next.js, React, Tailwind CSS, d3, Motion, zod, @solana/web3.js, @solana/spl-token, @pm-amm/sdk, Anchor (`@anchor-lang/core`, `anchor-lang`), class-variance-authority, tailwind-merge, Radix Slot, lucide-react. The pm-AMM math follows the Paradigm paper "pm-AMM: A Uniform AMM for Prediction Markets" (2024).
+```mermaid
+flowchart LR
+  Landing["app/page.tsx"] ==> Adapter
+  Workspace["app/forecast/page.tsx"] ==> Adapter
+  Room["app/forecast/[id]/page.tsx"] ==> RoomData["useRoomData<br/>components/use-room-data.ts"]
+  Method["app/how/page.tsx"] ==> Adapter
+  RoomData ==> Adapter["getAdapter()<br/>lib/adapter/index.ts"]
+  RoomData ==> GitHub["lib/github.ts<br/>keyless api.github.com"]
+  RoomData ==> Store["lib/store.ts<br/>history and room memory"]
+  Store ==> Solana["lib/solana.ts<br/>devnet RPC, Helius when set"]
+  Adapter ==> Fake["lib/adapter/fake.ts<br/>simulated market"]
+  Adapter ==> Real["lib/adapter/real.ts<br/>ADAPTER_MODE=real"]
+  Real ==> Client["lib/adapter/pm-amm-client.ts<br/>@pm-amm/sdk"]
+  Real ==> Faucet["/api/faucet<br/>PREDICT mUSDC faucet"]
+  Client ==> Solana
+```
 
 ## Quickstart
 
 ```bash
 npm install
-cp .env.example .env.local   # every variable is optional; ADAPTER_MODE defaults to fake
-npm run dev                  # http://localhost:3000
-npm run seed                 # writes fixtures/seed.json from lib/data/seed.ts (Node 22.6+)
-npm test                     # node:test over lib/market-core.ts, lib/market-history.ts and outcomeFor (Node 22.7+)
-npm run proof                # devnet program read, test run and one create + swap, written into the blocks below
-npm run demo:reset           # seed walkthrough back to its start, and what is not reset
+cp .env.example .env.local
+npm run dev
+npm test
+npm run proof
 ```
 
-No migrations or schema pushes: there is no database.
-
-API routes (all answer `{ ok, mode, data }` or `{ ok, mode, error, hint }`, POST bodies validated with zod): `GET /api/rooms`, `GET /api/rooms/<id>`, `GET /api/preview?room=<id>`, `POST /api/market`, `POST /api/trade`, `POST /api/resolution` (seed rooms; live rooms act from the browser), and `POST /api/faucet { wallet, idempotencyKey }` (asks PREDICT's devnet faucet for mUSDC; a repeat with the same key gets the first answer back). The 90-second walkthrough is in `DEMO.md`.
+Every variable in `.env.example` is optional and `ADAPTER_MODE` defaults to `fake`. `npm run dev` serves http://localhost:3000. `npm test` runs `node:test` over the pure modules (Node 22.7 or newer). `npm run proof` reads the pm-AMM program on devnet, runs the tests and tries one create and swap, and writes the results into the blocks below. `npm run seed` and `npm run demo:reset` rebuild `fixtures/seed.json` for the seed walkthrough. There is no database, so there are no migrations.
 
 ### Proof
 
 Written by `npm run proof`; it states only what it ran.
 
 <!-- PROOF:BEGIN devnet -->
-Checked 2026-12-03T16:31:43Z against https://api.devnet.solana.com by `npm run proof`.
+Checked 2026-12-03T16:50:26Z against https://api.devnet.solana.com by `npm run proof`.
 
-- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 248 ms.
-- `getSignaturesForAddress` (limit 5): 5 signatures, 50 ms, newest 3Z9u87QBtQq1BzL9... in slot 529084828.
+- `getAccountInfo` GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y: executable true, owner BPFLoaderUpgradeab1e11111111111111111111111, 268 ms.
+- `getSignaturesForAddress` (limit 5): 5 signatures, 64 ms, newest 4Ak2xXrQYJJ13Sc3... in slot 529089500.
 
 This shows the pm-AMM program is live on devnet. It does not show that a Velmar market was created; that is the manual two-browser check in HANDOFF.md.
 <!-- PROOF:END devnet -->
 
 <!-- PROOF:BEGIN tests -->
-Ran 2026-12-03T16:31:43Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
+Ran 2026-12-03T16:50:27Z with Node v22.23.3 by `npm run proof`: `node --experimental-strip-types --test tests/core.test.mjs`.
 
-- 16 tests, 16 passed, 0 failed, exit code 0, 262 ms.
+- 16 tests, 16 passed, 0 failed, exit code 0, 276 ms.
 <!-- PROOF:END tests -->
 
 <!-- PROOF:BEGIN lifecycle -->
-Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T16:31:44Z, 456 ms).
+Not run in this build: the devnet airdrop was refused (410 Gone:  {"jsonrpc":"2.0","error":{"code": 410, "message":"The RPC faucet is closed on this cluster. Reque (2026-12-03T16:50:27Z, 454 ms).
 <!-- PROOF:END lifecycle -->
 
-- `/` the story, with the burndown vs team chart drawn from the seed rooms
-- `/forecast` paste any public milestone URL, or load a seed example
-- `/forecast/<owner>--<repo>--<number>` one room, shareable, with the crosshair scrubber on its divergence chart
-- `/how` the model, why pm-AMM, why Solana, honest limits
+## Addresses
 
-Contract: see `contracts/README.md` (`anchor keys sync && anchor build && anchor deploy --provider.cluster devnet`).
+| What | Value | Link |
+| --- | --- | --- |
+| Live demo | https://velmar-seven.vercel.app | https://velmar-seven.vercel.app |
+| pm-AMM program (third party: $PREDICT, devnet) | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` | [explorer](https://explorer.solana.com/address/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet) |
+| mUSDC mint (third party: $PREDICT devnet play money) | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` | [explorer](https://explorer.solana.com/address/3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ?cluster=devnet) |
+| Velmar room registry program (`contracts/`) | not deployed | none |
+
+Wallet permissions and what the burner signs are listed in `SECURITY.md`.
+
+## Bounty
+
+| Bounty | Prize | Slots | Required tech | Code file | DEMO step |
+| --- | --- | --- | --- | --- | --- |
+| 1st Place | $9,900 | 1 | Solana | app/forecast/[id]/page.tsx, components/room-view.tsx | Seed walkthrough steps 1 to 8 |
+| Best use of the pm-AMM by PREDICT Spark | $1,000 | 1 | $PREDICT pm-AMM, Solana | lib/adapter/pm-amm-client.ts | Live devnet variant steps 1, 2, 3, 4 and 6 |
+| Free Helius RPC for All Hackathon Participants | 1 month of Helius Developer plan | not stated | Helius | lib/solana.ts | Live devnet variant step 3 |
+
+The pm-AMM bounty asks, verbatim: "The pm-AMM must be a core part of the product, not a side feature or a mock" and "Working code with a public repo and a short demo". Its prize is a $1,000 investment in the winning project (not a grant).
+
+In Velmar the pm-AMM is the market: deleting `lib/adapter/pm-amm-client.ts` breaks the live variant's open, trade, settle and claim steps (`lib/adapter/real.ts` loads it for `createMarket`, `executeSwap`, `quoteChain`, `readMarket`, `resolveMarket` and `claimWinnings`), and a live room's team line and Transactions list come from that market's devnet history.
+
+Helius: with `NEXT_PUBLIC_HELIUS_API_KEY` set, every devnet read and send in `lib/solana.ts` goes through Helius devnet; without it, the public devnet RPC. This README does not claim the live site uses Helius; that depends on the key being set on Vercel.
+
+## Why the pm-AMM
+
+A deadline market gets its information late: the last two days decide most milestones. The pm-AMM prices YES as `Phi((y - x) / (L * sqrt(T - t)))`, so its liquidity shrinks with the square root of the time left, and the pool stops handing out depth exactly when insiders know the most. LMSR and a constant-product pool keep the same depth until the end and bleed to whoever closes the last issue. The market's end time is the milestone's due date (the program allows 5 minutes to 30 days, so later due dates use the short demo market), and it opens at the burndown probability through the SDK's `initialPriceBps`, clamped to 1% to 99%. `lib/pm-amm.ts` implements the same curve for quotes and for the simulated seed rooms; `/how` shows how much a 20 mUSDC buy moves the price 9 days, 1 day and 1 hour before the due date.
+
+## How it works, and the status of this build
+
+Paste a milestone link. Velmar reads the milestone and its issues from the public GitHub API in the browser (no key), fits a closure rate, lambda, to the closed issues' `closed_at` times, and takes the Poisson probability that all N open issues close before `due_on`. On the seed room Harbor v2.4.0 that is 14 closed, 8 open and 9.3 days left. That probability opens a pm-AMM market. Teammates open the invite link and buy YES or NO in trades of up to 50 mUSDC. When the team price and the burndown drift 15 points apart, the room raises an alarm.
+
+With `ADAPTER_MODE=real`, rooms for a live GitHub milestone run on the pm-AMM program on Solana devnet: opening the market, swaps, settlement and claims are devnet transactions signed by a burner keypair kept in the browser's localStorage, funded with mUSDC from PREDICT's devnet faucet (through `POST /api/faucet`) and with SOL from one devnet airdrop attempt. The lifecycle proof above saw the public devnet airdrop refused, so a burner may need SOL sent to it (`node scripts/demo-fund.mjs <funder-keypair.json> <burner address>`, or https://faucet.solana.com/). Opening a market and every trade ask for an in-app Confirm first. The market address travels in the room link (`?m=`), and prices, balances and settled status are read from the chain every 5 seconds while the tab is visible. The creator's tab settles the market by itself once GitHub reports the outcome and the market's end time has passed; nobody presses a settle button.
+
+Each live trade is quoted from the market's own reserves (`quoteChain` in `lib/adapter/pm-amm-client.ts`), and the swap refuses to fill below the larger of 95% of the amount and 95% of that quote. The reserves' fixed-point scale is not documented by the SDK, so a quote is used only if it passes two guards; otherwise the floor applies and the screen says so. The browser flow is written against `@pm-amm/sdk` 0.2.0 as installed and has not yet been run against devnet; HANDOFF.md lists the manual check.
+
+Simulated, and labeled "Sample data, simulated market: no devnet transaction." on screen: every room in fake mode (the default), and the seed rooms in both modes, because they have no GitHub milestone. Their "Simulate:" buttons stand in for closing issues and the milestone on GitHub. Not done: the Velmar room registry program in `contracts/` is not deployed and not called.
+
+Live market state and its history are read from devnet; there is no database and no mirror of the chain. Seed rooms are constants in `lib/data/seed.ts`. The browser's localStorage holds the burner key and the last market address opened per room, through `lib/store.ts` only.
+
+Routes: `/` the story and the hero chart; `/forecast` paste a milestone or load a seed example; `/forecast/<owner>--<repo>--<number>` one shareable room with the crosshair and the Gap view; `/how` the model, why pm-AMM, why Solana, and the limits.
 
 ## Built during the hackathon
 
-Everything in this repository was written during the Perps and Prediction Markets hackathon (December 2026): the burndown model, the pm-AMM curve and replay, GitHub and devnet integrations, the room registry program and the UI.
+Everything in this repository was written during the Perps and Prediction Markets hackathon (December 2026): the burndown model, the pm-AMM curve and replay, the GitHub and devnet integrations, the room registry program and the UI.
+
+## Open source components
+
+Next.js 15, React 19, TypeScript 5, Tailwind CSS 4, d3 7 (scales and shapes), Motion 14 (line draw and the Gap morph), zod 3, `@solana/web3.js` 1, `@solana/spl-token` 0.4, `@pm-amm/sdk` 0.2, `@anchor-lang/core` 1 (the SDK's Anchor client), class-variance-authority, tailwind-merge, clsx, Radix Slot, lucide-react, and `anchor-lang` 0.30.1 in `contracts/`. Fonts: Playfair Display and Figtree through `next/font/google`. Hosted on Vercel. The pm-AMM math follows the Paradigm paper "pm-AMM: A Uniform AMM for Prediction Markets" (2024).
 
 ## What we would build next
 
 - Deploy the Velmar room registry and call `open_room` and `record_outcome` next to the pm-AMM calls.
 - A keeper (or a 2-of-3 multisig) that resolves rooms so settlement no longer depends on the creator's tab.
-- Calibration page: once 20 rooms have settled, plot model and team price against what actually shipped.
+- A calibration page: once 20 rooms have settled, plot model and team price against what actually shipped.
 - A Slack message when the divergence alarm fires.
 
 ## AI use
 
-<!-- Adjust this section to each hackathon's disclosure rules. -->
-We used AI coding assistants for scaffolding and boilerplate. Architecture, product decisions, and final code review are our own.
+AI coding assistants were used while building Velmar: for scaffolding, boilerplate components, refactors, test drafts, SVG illustration drafts and documentation drafts. Product decisions, the model, the architecture and the final review of every change are the builder's own. The hackathon page states no AI policy.
+
+## License
+
+MIT, see `LICENSE`.

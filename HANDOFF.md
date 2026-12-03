@@ -18,7 +18,7 @@ You are picking up a running Next.js 15 scaffold. Read this file, then IDENTITY.
 
 **Verified submission requirements:**
 - Register first, then submit with Submit Project before the deadline.
-- At least one link: GitHub, live demo or video.
+- At least one link: GitHub or live demo.
 - Teammates are invited from the submission form.
 - If building on an existing project, state what was added during the hackathon.
 - List the open source components used (README already does).
@@ -32,7 +32,7 @@ Identity: see IDENTITY.md (direction D20, structure S2, archetype L5, kit K5)
 
 | Route | File | What it shows |
 | --- | --- | --- |
-| `/` | `app/page.tsx` | Six L5 bands (ground, surface, deep, ground, surface, accent CTA band). Hero chart switcher in band 2 |
+| `/` | `app/page.tsx` | Six L5 bands (ground, surface, deep, ground, surface, accent CTA band). Hero chart, milestone picker, live sentence and the CTA in band 1 (Phase 5) |
 | `/forecast` | `app/forecast/page.tsx` | Workspace: paste a milestone URL, model preview, open the room. Example preloaded via `?example=<room id>`. Seed room list below |
 | `/forecast/[id]` | `app/forecast/[id]/page.tsx` | One room, shareable (`owner--repo--number`). Seed rooms render through `getAdapter()`; any other valid id is read live from GitHub in the browser. Has a Copy room link control, the simulated market notice and the two "Simulate:" demo buttons |
 | `/how` | `app/how/page.tsx` | Method and sponsor tech: Poisson model, why pm-AMM (live price-move table), why Solana, live devnet probe, folded limits |
@@ -55,7 +55,7 @@ Navigation: the header has two links (Rooms -> `/forecast`, Method -> `/how`) pl
 - `lib/github.ts`: keyless GitHub reads (`fetchMilestone`, `checkResolution` now also returns GitHub's `closedAt`), `outcomeFor`, URL and room id parsing, `roomFromLive`.
 - `lib/solana.ts`: Helius or public devnet `Connection`, `probePmAmmProgram`, `readRoomRecord` for the Velmar program.
 - `lib/og-tokens.ts`: identity hex values for `app/opengraph-image.tsx`.
-- `components/divergence-chart.tsx`: d3 + Motion SVG chart, inside an `overflow-x-auto` wrapper (`min-w-[32rem]`).
+- `components/divergence-chart.tsx`: d3 + Motion SVG chart; compact viewBox and HTML legend below 520px (Phase 5); Both lines / Gap switch when `scrub` is passed.
 - `components/landing-chart.tsx`: signature interaction 1 (room switcher + redraw + composed sentence).
 - `components/forecast-workspace.tsx` (receives seed rooms as a prop), `components/room-view.tsx` (demo path), `components/devnet-probe.tsx`.
 - `components/main-nav.tsx`: header links with `aria-current` and an underline on the active one.
@@ -64,7 +64,7 @@ Navigation: the header has two links (Rooms -> `/forecast`, Method -> `/how`) pl
 - `scripts/seed.mjs`: writes `fixtures/seed.json` (`npm run seed`).
 - `contracts/`: Anchor program `velmar` (`open_room` emits `RoomOpened`, `record_outcome` emits `OutcomeRecorded`).
 - Docs: `DEMO.md` (90-second script), `CLAUDE.md` (commands and guardrails).
-- Brand: `public/logo.svg`, `app/icon.svg`, `app/opengraph-image.tsx`, `public/illustrations/scene-1..3.svg`.
+- Brand: `public/logo.svg`, `app/icon.svg`, `app/opengraph-image.tsx`, `public/illustrations/scene-1..6.svg`.
 
 ### Real vs mocked
 
@@ -88,7 +88,7 @@ Mocked (each one method in `lib/adapter/fake.ts`, marked `TODO: swap mock for ..
 
 - Shipped: signature 1, the hero chart drawn from seed data with d3 scales and shapes, entering by `pathLength` line draw, on `/` (band 2). The room buttons redraw it for Harbor, Loam and Quill.
 - Shipped (Phase 4): signature 2, the crosshair scrubber on `DivergenceChart` in rooms (pointer and range input), rewriting "On <date> the burndown said X% and the team Y%: a Z point gap." and naming the first break.
-- Remaining: signature 3, an animated switch between "probability" and "open issues left" views of the same room, with interpolated shapes.
+- Shipped (Phase 5): signature 3, "Both lines" / "Gap" on the room chart; the same points morph between the two probability lines and the gap in points around zero.
 
 ### One-mark proof (app/layout.tsx)
 
@@ -155,7 +155,7 @@ Written by reading and editing files only. Nothing was installed, built, run, te
 
 ### Wallet scanner
 
-No extension connect, sign or approve exists, so no wallet-scanner warning is expected. Unverified until a human opens the live URL with a wallet extension installed. If one appears, record it under "Note for the builder's demo video".
+No extension connect, sign or approve exists, so no wallet-scanner warning is expected. Unverified until a human opens the live URL with a wallet extension installed. If one appears, record it in this file.
 
 ### Failed attempts
 
@@ -393,7 +393,7 @@ Items 1 to 5 belong to Phase 2 and later. Where they say "replace `createMarket`
 3. **Team trading room (2.5 h).** Bring in the PREDICT burner kit (`burner.ts`, `useBurnerWallet.ts`) behind `fundBurner`, call the mUSDC faucet POST, replace `executeSwap` with the SDK swap using `pm-amm-helpers.ts` quotes. Store the market address in the room URL or a query param so a teammate's browser finds it. Done: a second browser opens the link, gets funded, buys 20 mUSDC of NO, and the price moves on both screens within one poll.
 4. **Divergence panel on chain data (3 h).** Rebuild the team price series from the market PDA history (`getSignaturesForAddress` + parsed swaps) through Helius, poll every 5 to 10 s, stop polling when the tab is hidden. Ship kit signature 2 (crosshair sentence) here. Done: model holds while the market drops and the red alarm appears with no reload.
 5. **Auto resolution and claim (2 h).** Replace `resolveMarket` and `claimWinnings` with SDK calls signed by the creator burner; call `record_outcome` on the Velmar program. Poll GitHub every 60 s, every 10 s in the last 2 minutes before `due_on` (keyless limit is 60 requests an hour). Done: close the milestone on GitHub and the room flips to resolved YES within seconds, the YES holder's Claim button pays out.
-6. **Wow rehearsal (1 h, schedule it on 7 December).** Create a demo repo with a milestone of 4 issues due 6 minutes out. Run the full 90-second script twice: paste URL, open market, teammate buys NO, alarm fires, close two issues (model jumps), close the milestone, market resolves YES, claim. Record the video after the second clean run.
+6. **Wow rehearsal (1 h, schedule it on 7 December).** Create a demo repo with a milestone of 4 issues due 6 minutes out. Run the full 90-second script twice: paste URL, open market, teammate buys NO, alarm fires, close two issues (model jumps), close the milestone, market resolves YES, claim.
 7. **Frontend phase polish (as time allows).** Kit signature 3, deploy the Anchor program (`cd contracts && anchor keys sync && anchor build && anchor deploy --provider.cluster devnet`, then set `NEXT_PUBLIC_PROGRAM_ID` on Vercel), uploaded brand images.
 8. **Traction (last half day).** Send the invite link to 3 to 5 open source maintainers with active milestones. Report wallet and trade counts honestly in the submission.
 
@@ -409,8 +409,94 @@ Items 1 to 5 belong to Phase 2 and later. Where they say "replace `createMarket`
 
 ## 5. Definition of done
 
-- Deployed on Vercel at https://velmar.vercel.app with `NEXT_PUBLIC_HELIUS_API_KEY` set.
-- README demo link live; video link added to the submission form.
+- Deployed on Vercel at https://velmar-seven.vercel.app (Helius only once `NEXT_PUBLIC_HELIUS_API_KEY` is set).
+- README demo link live and pasted into the submission form.
 - The 90-second flow works end to end on devnet: milestone URL -> model price -> market opened -> teammate trade -> divergence alarm -> milestone closed on GitHub -> market resolved -> claim.
 - Wow moment (close on GitHub, market resolves with nobody pressing a button) rehearsed twice.
 - Submission states what was built during the hackathon, lists open source components, and enters the pm-AMM bounty.
+
+## Phase 5 (chart first, scene family, Gap view, submission package)
+
+### Goal
+
+A cold visitor sees the burndown and team price chart on the first screen; the room chart gets the "Both lines" / "Gap" switch (kit signature 3); six hand drawn scenes; README, SUBMISSION.md and LICENSE ready for judges.
+
+### Status
+
+Written by reading and editing files only (Read, Write, Edit, Glob, Grep, plus one read-only directory listing). Nothing was installed, built, run, tested or deployed. All six slices are written; nothing was cut. `.farm-delta.md` holds the diagnosis, 23 change rows and the Grep counts.
+
+- Slice 1: header, bands, footer and every route on `max-w-5xl px-5`; footer is one mode sentence (built from `LIVE_MARKET_LABEL` / `SIMULATED_MARKET_LABEL`), three links (repo, hackathon, Method) and the whole "About and security" text inside a `Disclosure`; nav toggle and address copy use `Button`; new `components/ui/checkbox.tsx` and `components/ui/slider.tsx`; `Disclosure` summary has a focus ring, a 44px target and a `tone` prop; `metadataBase` is https://velmar-seven.vercel.app (also in DELIVERY.md).
+- Slice 2: band 1 holds the only h1 ("Will the release ship on time?", `md:text-6xl`, `py-10`), the hero chart with its picker and sentence, and one CTA; bands 2 to 6 follow the spec order and surfaces; each h2 is one sentence at `text-3xl md:text-4xl`; "not the standup" moved to the CTA band h2; ladder rows show "burndown N%, team M%" and an underlined "Open room"; the chart measures its figure with a ResizeObserver and below 520px uses a 360 by 280 viewBox, 3 x ticks and an HTML legend (server HTML is still the full chart; `min-w-[32rem]` removed); the landing sentence derives its band from `ALARM_GAP`.
+- Slice 3: one sentence under each page title (`/forecast`, `/forecast/[id]`, `/how`); room: the chart panel is the first thing under the badges, the mode label, market address, creator line with "this browser / not this browser" and its warning stay visible, the polling cadence, pm-AMM program address and quote method text are folded; `/how`: each explanation is one sentence plus seeded numbers or the program address, the rest and the price move table behind `Disclosure`; `DevnetProbe` kept.
+- Slice 4: scenes 1 to 6 drawn by hand (no `<text>`, no comments, no gradients, identity hexes only, viewBox equal to the slot size); bands 2 onward reveal on the scroll timeline inside `@supports (animation-timeline: view())`, origins alternating; old `animation-delay` rules removed; reduced motion sets `animation: none` on both selectors.
+- Slice 5: Gap view on the room chart (see Decisions); DEMO seed step 5 now ends with "press Gap".
+- Slice 6: README rebuilt in the requested order (PROOF blocks untouched), SUBMISSION.md, LICENSE (MIT, 2026, "Velmar contributors"), DELIVERY.md URL fix, recording mentions removed from HANDOFF and DELIVERY.
+
+### Decisions
+
+- Gap view keeps the model path over all series points with `curveMonotoneX` and the team path and shaded area over the traded points with `curveStepAfter` in both views, so `motion.path animate={{ d }}` interpolates. Model and area use `initial={false}`; the team path keeps `initial={{ pathLength: 0, d }}` for the first draw. Before hydration and under reduced motion the chart renders plain paths, so the swap is instant. Path keys include the compact flag, so a layout switch redraws instead of morphing between two viewBoxes.
+- Gap scale is fixed at -0.5 to 0.5 and clamped; ticks read -25, 0, +25 with a "points" label; dashed lines at plus and minus `ALARM_GAP` in the accent token. "Gap" is disabled until the room has a team price.
+- The room's market and devnet error states now sit under the chart grid with the other notices, so the chart stays first.
+- `/how` card titles lost their "1.", "2.", "3." prefixes so they do not read as a numbered stepper.
+- Footer mode sentence, fake mode: `Mode: every room in this build is labeled "Sample data, simulated market: no devnet transaction."` The README line quotes the 3 December footer and points at this sentence.
+
+### Failed attempts
+
+None.
+
+### Files changed
+
+New: `components/ui/checkbox.tsx`, `components/ui/slider.tsx`, `public/illustrations/scene-4.svg`, `scene-5.svg`, `scene-6.svg`, `SUBMISSION.md`, `LICENSE`.
+
+Changed: `app/layout.tsx`, `app/page.tsx`, `app/globals.css`, `app/how/page.tsx`, `app/forecast/page.tsx`, `app/forecast/[id]/page.tsx`, `app/forecast/[id]/loading.tsx`, `app/error.tsx`, `app/not-found.tsx`, `components/divergence-chart.tsx`, `components/landing-chart.tsx`, `components/room-view.tsx`, `components/forecast-workspace.tsx`, `components/main-nav.tsx`, `components/address-chip.tsx`, `components/states.tsx`, `components/ui/disclosure.tsx`, `public/illustrations/scene-1.svg`, `scene-2.svg`, `scene-3.svg`, `README.md`, `DEMO.md`, `DELIVERY.md`, `IDENTITY.md` (Amendments only), `HANDOFF.md`.
+
+### Commands run
+
+None (no npm, git, build or test).
+
+### Scene slots and SVG fallbacks
+
+No `public/brand/scene-N.png` exists, so every slot renders its SVG fallback:
+
+| Slot | Route | File | Size |
+| --- | --- | --- | --- |
+| `<SceneSlot n={1}` | `/` band 2 | `public/illustrations/scene-1.svg` | 1200 by 500 |
+| `<SceneSlot n={2}` | `/` band 4 | `public/illustrations/scene-2.svg` | 960 by 640 |
+| `<SceneSlot n={3}` | `/` band 5 | `public/illustrations/scene-3.svg` | 960 by 540 |
+| `<SceneSlot n={4}` | `/how` top | `public/illustrations/scene-4.svg` | 960 by 480 |
+| `<SceneSlot n={5}` | `/forecast` idle state | `public/illustrations/scene-5.svg` | 720 by 640 |
+| `<SceneSlot n={6}` | not found page | `public/illustrations/scene-6.svg` | 720 by 720 |
+
+### Kit interactions
+
+| Interaction | Files | Data |
+| --- | --- | --- |
+| 1. Hero chart, line draw | `components/landing-chart.tsx`, `components/divergence-chart.tsx` | `snapshot()` over seed rooms from `lib/data/seed.ts` via the adapter |
+| 2. Crosshair and sentence | `components/divergence-chart.tsx` (`Slider` and pointer) | room series (seed or devnet history) |
+| 3. Both lines / Gap morph | `components/divergence-chart.tsx` | same room series |
+
+All three files start with `"use client"`. Kit ranges in `package.json` unchanged (`d3 ^7.9.2`, `motion ^14.14.0`, `@types/d3 ^7.4.3`).
+
+### Open questions
+
+1. `motion.path` with `animate={{ d }}`: written to the Motion API as documented; the morph has not been seen in a browser.
+2. CSS `animation-timeline: view()` with the shorthand `animation: velmar-enter ease-out both` and no duration: Chromium accepts it; check that Tailwind v4's CSS pipeline keeps the `@supports` block.
+3. `.velmar-enter` still starts at opacity 0 for its 380ms (CSS only, runs with JavaScript off), as in earlier phases.
+4. Open questions 1 to 3 from Phase 4 still stand.
+
+### Next best step
+
+Run the build, look at `/` at 1440 by 900 and 390 wide, try Gap and the crosshair by keyboard, then do the manual submit checklist below.
+
+### Manual submit checklist (human)
+
+1. `npm install`, `npm run build` (zero TypeScript errors), `npm test`, `npm run proof`.
+2. Register and press Submit Project before 8 December 2026 21:00 UTC.
+3. Confirm the form's field order against `SUBMISSION.md` (the form itself was not seen) and paste the fields.
+4. Add team member details in the form.
+5. Ask in https://t.me/sparkdotfun/4496 whether the form has a checkbox or field for the pm-AMM bounty; tick it if it does.
+6. Claim the Helius perk (signup at https://dashboard.helius.dev, then the Telegram message described in `DELIVERY.md`); only then set `NEXT_PUBLIC_HELIUS_API_KEY` on Vercel.
+7. Confirm the license (MIT) and the holder ("Velmar contributors") in `LICENSE`.
+8. After the redeploy, read the footer's mode sentence and make the README "What the live site runs" line match it.
+9. Two browser devnet run with `ADAPTER_MODE=real`: send each burner about 0.05 SOL (https://faucet.solana.com/ or `node scripts/demo-fund.mjs`) and mUSDC from the PREDICT faucet, then run the live devnet variant in `DEMO.md`.
+10. Report real wallet and trade counts read from the explorer, not estimated.
