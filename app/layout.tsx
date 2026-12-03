@@ -3,7 +3,9 @@ import { Figtree, Playfair_Display } from "next/font/google";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { MainNav } from "@/components/main-nav";
+import { getAdapter } from "@/lib/adapter";
 import { FEATURED_ROOM_ID } from "@/lib/data";
+import { LIVE_MARKET_LABEL, SIMULATED_MARKET_LABEL } from "@/lib/market-core";
 import "./globals.css";
 
 const display = Playfair_Display({ subsets: ["latin"], display: "swap", variable: "--font-playfair" });
@@ -32,9 +34,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <footer className="border-t border-line bg-deep">
           <div className="mx-auto max-w-6xl px-5 py-8 text-sm leading-relaxed">
             <p className="max-w-[68ch]">
-              Velmar targets Solana devnet with mUSDC play money. Pricing follows the $PREDICT pm-AMM curve; market actions (opening,
-              trades, resolution, claims) are simulated in this build. Built for the Solana Foundation Perps and Prediction Markets
-              hackathon, December 2026. Devnet reads go through Helius when a key is set.
+              Velmar runs on Solana devnet with mUSDC play money and the $PREDICT pm-AMM.{" "}
+              {getAdapter().mode === "real"
+                ? `Rooms for a live GitHub milestone: ${LIVE_MARKET_LABEL}, signed by a burner wallet in your browser. Seed rooms: ${SIMULATED_MARKET_LABEL}`
+                : `Every room in this build: ${SIMULATED_MARKET_LABEL}`}{" "}
+              Built for the Solana Foundation Perps and Prediction Markets hackathon, December 2026. Devnet reads go through Helius when a
+              key is set.
             </p>
           </div>
         </footer>

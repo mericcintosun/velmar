@@ -7,6 +7,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { getAdapter } from "@/lib/adapter";
 import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
 import { fmtDay, modelAt, pct } from "@/lib/model";
+import { LIVE_MARKET_LABEL, SIMULATED_MARKET_LABEL } from "@/lib/market-core";
 import { BURNER_START_BALANCE, MAX_TRADE, PM_AMM_PROGRAM_ID, quoteSwap } from "@/lib/pm-amm";
 
 export const metadata: Metadata = {
@@ -22,7 +23,9 @@ const horizons = [
 ];
 
 export default async function HowPage() {
-  const room = await getAdapter().getRoom(FEATURED_ROOM_ID);
+  const adapter = getAdapter();
+  const live = adapter.mode === "real";
+  const room = await adapter.getRoom(FEATURED_ROOM_ID);
   const m = room ? modelAt(room, Date.parse(SEED_NOW)) : null;
   const moves = horizons.map((h) => ({
     ...h,
@@ -132,17 +135,29 @@ export default async function HowPage() {
           </Disclosure>
           <Disclosure summary="Resolution depends on the creator's tab, for now">
             <p>
-              The creator&apos;s browser polls GitHub and signs resolveMarket. Anyone in the room can press Check GitHub now, but the
-              signature still comes from the creator. A mainnet version moves this to a keeper or a multisig.
+              The creator&apos;s browser polls GitHub and signs the pm-AMM settlement with its burner wallet; only that wallet is the market
+              authority. Anyone in the room can press Check GitHub now, and every tab reads the settled result from the chain. Velmar sends
+              the settlement only once the market&apos;s end time has passed, so a milestone that closes early settles at the end time. A
+              mainnet version moves this to a keeper or a multisig.
             </p>
           </Disclosure>
-          <Disclosure summary="Market actions are simulated in this build">
-            <p>
-              Opening a market, trades, resolution and claims run through a fake adapter today: the pm-AMM curve prices every trade, but
-              no devnet transaction is sent and trades stay in the browser tab. On seed rooms the issue closes and the milestone close are
-              simulated too; the room still notices the close on its own through the same resolution poll a live room uses.
-            </p>
-          </Disclosure>
+          {live ? (
+            <Disclosure summary="Which rooms are real and which are simulated">
+              <p>
+                Rooms for a live GitHub milestone: {LIVE_MARKET_LABEL}. Opening the market, trades, settlement and claims are devnet
+                transactions signed by a burner wallet kept in your browser, funded from the PREDICT mUSDC faucet. Seed rooms have no
+                GitHub milestone, so they say: {SIMULATED_MARKET_LABEL} Their issue closes and milestone close are simulated too. The Velmar room registry program is not deployed or called.
+              </p>
+            </Disclosure>
+          ) : (
+            <Disclosure summary="Market actions are simulated in this build">
+              <p>
+                {SIMULATED_MARKET_LABEL} Opening a market, trades, resolution and claims run through the fake adapter: the pm-AMM curve
+                prices every trade, and trades stay in the browser tab. On seed rooms the issue closes and the milestone close are
+                simulated too; the room still notices the close on its own through the same resolution poll a live room uses.
+              </p>
+            </Disclosure>
+          )}
           <Disclosure summary="GitHub's keyless limit is 60 requests an hour">
             <p>
               Reading a milestone costs two requests. A live room polls once a minute while the tab is visible, which fits the limit with

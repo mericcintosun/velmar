@@ -122,7 +122,7 @@ export default async function Home() {
       <section className="bg-surface">
         <div className="velmar-enter mx-auto max-w-5xl space-y-10 px-5 py-20">
           <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Close the milestone on GitHub and the market settles on Solana a few seconds later, with nobody pressing a button.
+            Close the milestone on GitHub and the market settles itself on Solana at its end time, with nobody pressing a button.
           </h2>
           <SceneSlot
             n={3}
