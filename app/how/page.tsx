@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AddressChip } from "@/components/address-chip";
 import { DevnetProbe } from "@/components/devnet-probe";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -101,7 +102,7 @@ export default async function HowPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>3. Why Solana</CardTitle>
             <CardDescription>Many tiny trades, one public settlement.</CardDescription>
@@ -112,9 +113,12 @@ export default async function HowPage() {
               works when a trade costs a fraction of a cent and confirms before the standup ends. Settlement is a transaction anyone on the
               team can audit, not a row in the manager&apos;s spreadsheet.
             </p>
-            <p className="break-all">
-              Markets run on the official pm-AMM program {PM_AMM_PROGRAM_ID}. A small Velmar Anchor program records each room: its
-              milestone, due date, opening model price and the GitHub outcome.
+            <p>
+              Markets run on the official pm-AMM program: <AddressChip address={PM_AMM_PROGRAM_ID} tone="card" />
+            </p>
+            <p>
+              A small Velmar Anchor program is written to record each room (its milestone, due date, opening model price and the GitHub
+              outcome). It is not deployed or called in this build.
             </p>
           </CardContent>
         </Card>
@@ -129,9 +133,9 @@ export default async function HowPage() {
         <div className="space-y-3">
           <Disclosure summary="Play money only, with position limits">
             <p>
-              Betting on your own deadline invites an obvious game: slow down and collect on NO. Velmar runs on devnet mUSDC, caps each
-              trade at {MAX_TRADE} mUSDC and starts each burner with {BURNER_START_BALANCE}. It is a signal tool for a team, not a payroll
-              bonus.
+              Betting on your own deadline invites an obvious game: slow down and collect on NO. Velmar runs on devnet mUSDC and caps each
+              trade at {MAX_TRADE} mUSDC. The simulated wallet (seed rooms, and every room in a simulated build) starts with{" "}
+              {BURNER_START_BALANCE} mUSDC; a live burner holds whatever the PREDICT devnet faucet sends it. It is a signal tool for a team, not a payroll bonus.
             </p>
           </Disclosure>
           <Disclosure summary="Resolution depends on the creator's tab, for now">

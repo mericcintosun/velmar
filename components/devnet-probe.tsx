@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AddressChip } from "@/components/address-chip";
 import { EmptyState, ErrorState, SkeletonBlock } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,7 +37,7 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
         <CardTitle>On Solana devnet</CardTitle>
         <CardDescription>Read live through the {rpcEndpoint().label}.</CardDescription>
@@ -58,17 +59,16 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
           <div className="space-y-2">
             <p>
               <Badge variant={probe.executable ? "ok" : "bad"}>{probe.executable ? "executable" : "not executable"}</Badge>{" "}
-              pm-AMM program{" "}
-              <a className="break-all underline underline-offset-2" href={explorerUrl("address", PM_AMM_PROGRAM_ID)} target="_blank" rel="noreferrer">
-                {PM_AMM_PROGRAM_ID}
-              </a>{" "}
               at slot {probe.slot.toLocaleString("en-US")}.
+            </p>
+            <p>
+              <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program" tone="card" />
             </p>
             {probe.recent.length > 0 ? (
               <ul className="space-y-1 text-deep">
                 {probe.recent.slice(0, 3).map((s) => (
                   <li key={s.signature}>
-                    <a className="break-all underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noreferrer">
+                    <a className="inline-flex min-h-11 items-center break-all underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noopener noreferrer">
                       {s.signature.slice(0, 10)}...
                     </a>{" "}
                     {s.blockTime ? fmtTime(s.blockTime * 1000) : "time unknown"}

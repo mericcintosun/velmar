@@ -18,11 +18,12 @@ const buttonVariants = cva(
         destructive: "bg-bad text-on-accent hover:bg-ink",
         link: "text-primary underline underline-offset-4 hover:text-ink",
       },
+      // Every size is at least 44px tall (touch target on the demo path).
       size: {
-        default: "h-10 px-4",
-        sm: "h-8 px-3 text-xs",
+        default: "h-11 px-4",
+        sm: "min-h-11 px-3 text-xs",
         lg: "h-12 px-7 text-base",
-        icon: "h-10 w-10",
+        icon: "h-11 w-11",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

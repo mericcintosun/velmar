@@ -78,7 +78,8 @@ export async function isDevnetGenesis(): Promise<boolean> {
   return hash === DEVNET_GENESIS_HASH;
 }
 
-export const explorerUrl = (kind: "address" | "tx", id: string) => `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
+// Lives in lib/config.ts so light client components (AddressChip) can link without web3.js.
+export { explorerUrl } from "@/lib/config";
 
 // ---- Market history (the team price line) ----
 

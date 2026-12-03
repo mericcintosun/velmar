@@ -42,6 +42,9 @@ export const AIRDROP_LAMPORTS = 500_000_000; // 0.5 SOL, one attempt only
  */
 export const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrAYG";
 
+/** Solana Explorer on devnet for an address or a transaction signature. */
+export const explorerUrl = (kind: "address" | "tx", id: string) => `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
+
 // No priority fee: @pm-amm/sdk's send.* adds the compute budget and token accounts itself
 // and documents no priority fee option, so Velmar passes none.
 

@@ -206,7 +206,8 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
         <CardHeader>
           <CardTitle>Paste a GitHub milestone</CardTitle>
           <CardDescription>
-            Any public repository works. Velmar reads the milestone and its issues with two keyless GitHub requests.
+            Any public repository works. Your browser reads the milestone and its issues with two keyless requests to api.github.com;
+            the link is not sent to Velmar&apos;s server.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -258,7 +259,7 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
       )}
       {phase.kind === "error" && (
         <ErrorState title="The milestone could not be read" message={phase.message} onRetry={() => void read(lastRead || url)}>
-          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
             Open the simulated example room instead
           </Link>
         </ErrorState>
@@ -279,6 +280,7 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
         <ConfirmStep
           what={`Open a pm-AMM market at ${pct(pendingOpen.price)} with ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity, ending ${fmtTime(pendingOpen.endTs * 1000)}`}
           address={burner.wallet?.address ?? null}
+          note="This burner becomes the market creator. Once the milestone's outcome is known and the market has ended, this tab will later settle the market by itself, without asking again, with the outcome GitHub reports."
           onConfirm={() => void confirmOpen()}
           onCancel={cancelOpen}
           disabled={burner.state === "tx-pending"}
@@ -291,7 +293,7 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
           retryLabel="Try again"
           onRetry={() => phase.kind === "ready" && void open(phase.preview)}
         >
-          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
             Open the simulated example room instead
           </Link>
         </ErrorState>
@@ -348,8 +350,8 @@ function PreviewCard({
       </CardContent>
       <CardFooter className="flex-wrap gap-3">
         {realLive && !resolved && (
-          <label className="flex w-full items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={demoMarket} onChange={(e) => onDemoMarket(e.target.checked)} />
+          <label className="flex min-h-11 w-full cursor-pointer items-start gap-3 py-2 text-sm">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-on-accent" checked={demoMarket} onChange={(e) => onDemoMarket(e.target.checked)} />
             <span>
               Short demo market (ends in {DEMO_MARKET_SECONDS / 60} minutes). The market then ends near {fmtTime(demoEnd)} instead of{" "}
               {fmtDay(room.dueOn)}, and YES means the milestone closed before that end. Needed when the due date is under{" "}

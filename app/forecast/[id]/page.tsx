@@ -32,7 +32,7 @@ export default async function RoomPage({ params, searchParams }: { params: Param
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-5 py-12">
-      <Link href="/forecast" className="text-sm underline underline-offset-4">
+      <Link href="/forecast" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">
         All rooms
       </Link>
       <h1 className="max-w-[24ch] text-4xl font-semibold leading-tight md:text-5xl">
@@ -44,7 +44,7 @@ export default async function RoomPage({ params, searchParams }: { params: Param
           retryLabel="Open the room link without it"
           retryHref={`/forecast/${id}`}
         >
-          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
             Open the simulated example room instead
           </Link>
         </ErrorState>
