@@ -1,22 +1,30 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { EmptyState, ErrorState, Skeleton, SkeletonBlock } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ConfirmStep, WalletPanel, useBurnerWallet } from "@/components/wallet-panel";
 import { getAdapter } from "@/lib/adapter";
-import { DEMO_MARKET_SECONDS, MARKET_LIQUIDITY_USDC, MIN_MARKET_SECONDS, SOLANA_FAUCET_URL } from "@/lib/config";
-import { SEED_NOW } from "@/lib/data";
+import { FALLBACK_ROOM_HREF } from "@/lib/adapter/real";
+import { DEMO_MARKET_SECONDS, MARKET_LIQUIDITY_USDC, MAX_MARKET_SECONDS, MIN_MARKET_SECONDS } from "@/lib/config";
+import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
 import { hintOf } from "@/lib/errors";
 import { fetchMilestone, GithubError, milestoneUrlForRoom, parseMilestoneUrl, roomFromLive, roomIdFor } from "@/lib/github";
 import { clampProbability, marketEndTs, marketLabel } from "@/lib/market-core";
 import { fmtDay, fmtTime, modelAt, pct, questionFor } from "@/lib/model";
-import type { FundedWallet, Room } from "@/lib/types";
+import { recallMarket, rememberMarket } from "@/lib/store";
+import type { Room } from "@/lib/types";
+import { canSubmit } from "@/lib/wallet-state";
+import { runOnce } from "@/lib/write-guard";
 
 type Preview = { room: Room; asOf: number; source: "seed" | "github" };
 type Phase = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; preview: Preview };
+type PendingOpen = { preview: Preview; endTs: number; price: number };
 
 function seedPreview(url: string, rooms: Room[]): Phase | null {
   const ref = parseMilestoneUrl(url);
@@ -30,14 +38,22 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
   const router = useRouter();
   const adapter = getAdapter();
   const examples = rooms.filter((r) => r.status === "trading").slice(0, 4);
+  const featured = rooms.find((r) => r.id === FEATURED_ROOM_ID) ?? examples[0];
   const [url, setUrl] = useState(initialUrl);
+  const [lastRead, setLastRead] = useState(initialUrl);
   const [phase, setPhase] = useState<Phase>(() => (initialUrl && seedPreview(initialUrl, rooms)) || { kind: "idle" });
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [demoMarket, setDemoMarket] = useState(false);
-  const [wallet, setWallet] = useState<FundedWallet | null>(null);
+  const [pendingOpen, setPendingOpen] = useState<PendingOpen | null>(null);
+
+  const realLive = (p: Preview) => adapter.mode === "real" && p.source === "github";
+  const liveRoomId = phase.kind === "ready" && realLive(phase.preview) ? phase.preview.room.id : null;
+  const burner = useBurnerWallet(liveRoomId, liveRoomId !== null);
 
   async function read(target: string) {
+    setLastRead(target);
+    setPendingOpen(null);
     const ref = parseMilestoneUrl(target);
     if (!ref) {
       setPhase({ kind: "error", message: "That is not a milestone link. Expected github.com/owner/repo/milestone/12." });
@@ -64,72 +80,125 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
     void read(url);
   }
 
-  const realLive = (p: Preview) => adapter.mode === "real" && p.source === "github";
+  function loadExample() {
+    if (!featured) return;
+    const u = milestoneUrlForRoom(featured);
+    setUrl(u);
+    void read(u);
+  }
 
-  async function checkWallet(roomId: string) {
-    setOpenError(null);
+  /** A market this browser already opened for the room, still open on devnet: go there instead of opening a second one. */
+  async function existingMarket(roomId: string): Promise<string | null> {
+    const prev = recallMarket(roomId);
+    if (!prev) return null;
     try {
-      setWallet(await adapter.fundWallet({ roomId }));
-    } catch (e) {
-      setOpenError(`The wallet was not funded: ${hintOf(e)}`);
+      const [m, me] = await Promise.all([adapter.readMarket({ roomId, marketAddress: prev }), adapter.walletAddress({ roomId })]);
+      if (m && !m.resolved && me && m.authority === me && Date.now() / 1000 < m.endTs) return prev;
+    } catch {
+      // Unreadable: treat as gone and open a new one.
     }
+    return null;
   }
 
   async function open(p: Preview) {
-    setOpening(true);
     setOpenError(null);
     const m = modelAt(p.room, p.asOf);
+    const price = clampProbability(m.probability);
     const live = realLive(p);
     // A settled live milestone gets no new market: its room opens read-only.
     if (live && p.room.status !== "trading") {
       router.push(`/forecast/${p.room.id}`);
       return;
     }
-    let endTs = Math.floor(Date.parse(p.room.dueOn) / 1000);
-    if (live) {
-      const end = marketEndTs({
-        dueOnIso: p.room.dueOn,
-        nowSec: Date.now() / 1000,
-        demo: demoMarket,
-        demoSeconds: DEMO_MARKET_SECONDS,
-        minSeconds: MIN_MARKET_SECONDS,
-      });
-      if (!end.ok) {
-        setOpening(false);
-        setOpenError(
-          `The due date is ${Math.max(0, Math.round(end.secondsAhead / 60))} minutes away; a pm-AMM market needs at least ${end.minSeconds / 60}. Tick the short demo market instead.`
-        );
-        return;
-      }
-      endTs = end.endTs;
-    }
-    try {
-      if (live) {
-        const w = await adapter.fundWallet({ roomId: p.room.id });
-        setWallet(w);
-        if (w.needsSol || w.balance < MARKET_LIQUIDITY_USDC) {
+    if (!live) {
+      // Seed rooms and fake mode: one click, simulated.
+      await runOnce(`open:${p.room.id}`, async () => {
+        setOpening(true);
+        try {
+          const handle = await adapter.createMarket({
+            roomId: p.room.id,
+            question: questionFor(p.room),
+            seedPrice: price,
+            endTs: Math.floor(Date.parse(p.room.dueOn) / 1000),
+            liquidity: p.room.liquidity,
+          });
+          router.push(handle.marketAddress ? `/forecast/${p.room.id}?m=${handle.marketAddress}` : `/forecast/${p.room.id}`);
+        } catch (e) {
           setOpening(false);
-          setOpenError(
-            w.needsSol
-              ? "The burner wallet needs devnet SOL for fees before it can open a market. See the funding note below."
-              : `Opening a market puts ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity in; this wallet holds ${w.balance.toFixed(1)}. ${w.hint ?? ""}`.trim()
-          );
-          return;
+          setOpenError(`The market did not open: ${hintOf(e)}`);
         }
-      }
-      const handle = await adapter.createMarket({
-        roomId: p.room.id,
-        question: questionFor(p.room),
-        seedPrice: clampProbability(m.probability),
-        endTs,
-        liquidity: p.room.liquidity,
       });
-      router.push(handle.marketAddress ? `/forecast/${p.room.id}?m=${handle.marketAddress}` : `/forecast/${p.room.id}`);
-    } catch (e) {
-      setOpening(false);
-      setOpenError(`The market did not open: ${hintOf(e)}`);
+      return;
     }
+    const end = marketEndTs({
+      dueOnIso: p.room.dueOn,
+      nowSec: Date.now() / 1000,
+      demo: demoMarket,
+      demoSeconds: DEMO_MARKET_SECONDS,
+      minSeconds: MIN_MARKET_SECONDS,
+      maxSeconds: MAX_MARKET_SECONDS,
+    });
+    if (!end.ok) {
+      setOpenError(
+        end.reason === "too-long"
+          ? `The due date is ${Math.round(end.secondsAhead / 86_400)} days away; a pm-AMM market can last at most ${end.maxSeconds / 86_400} days. Tick the short demo market instead.`
+          : `The due date is ${Math.max(0, Math.round(end.secondsAhead / 60))} minutes away; a pm-AMM market needs at least ${end.minSeconds / 60}. Tick the short demo market instead.`
+      );
+      return;
+    }
+    const already = await existingMarket(p.room.id);
+    if (already) {
+      router.push(`/forecast/${p.room.id}?m=${already}`);
+      return;
+    }
+    if (!burner.wallet || burner.wallet.balance < MARKET_LIQUIDITY_USDC) {
+      setOpenError(
+        `Opening a market puts ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity in; this burner holds ${(burner.wallet?.balance ?? 0).toFixed(1)}. Set up the wallet below, or wait for the faucet and check the balance again.`
+      );
+      return;
+    }
+    setPendingOpen({ preview: p, endTs: end.endTs, price });
   }
+
+  async function confirmOpen() {
+    const pick = pendingOpen;
+    if (!pick) return;
+    setPendingOpen(null);
+    const { preview, endTs, price } = pick;
+    await runOnce(`open:${preview.room.id}`, async () => {
+      setOpening(true);
+      burner.begin();
+      try {
+        const handle = await adapter.createMarket({
+          roomId: preview.room.id,
+          question: questionFor(preview.room),
+          seedPrice: price,
+          endTs,
+          liquidity: preview.room.liquidity,
+        });
+        burner.confirmed(handle.signature);
+        if (handle.marketAddress) rememberMarket(preview.room.id, handle.marketAddress);
+        router.push(handle.marketAddress ? `/forecast/${preview.room.id}?m=${handle.marketAddress}` : `/forecast/${preview.room.id}`);
+      } catch (e) {
+        setOpening(false);
+        // A create with unknown status: look for the market this browser may have opened before re-enabling.
+        const found = await existingMarket(preview.room.id);
+        burner.failed(`The market did not open: ${hintOf(e)}`, true);
+        setOpenError(
+          found
+            ? `The market did not report back, but this browser has an open market for the room: /forecast/${preview.room.id}?m=${found}`
+            : `The market did not open: ${hintOf(e)}`
+        );
+      }
+    });
+  }
+
+  function cancelOpen() {
+    setPendingOpen(null);
+    burner.rejected();
+  }
+
+  const openBlocked = liveRoomId !== null && !canSubmit(burner.state);
 
   return (
     <div className="space-y-6">
@@ -176,19 +245,29 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
         </CardContent>
       </Card>
 
-      {phase.kind === "idle" && (
-        <p className="max-w-[68ch] rounded-md border border-line p-4">
-          Nothing loaded yet. Paste a milestone link above or pick a seed example.
-        </p>
-      )}
+      {phase.kind === "idle" &&
+        (featured ? (
+          <EmptyState message="Nothing loaded yet. Paste a milestone link above, or load the example room." ctaLabel="Load the example" onCta={loadExample} />
+        ) : (
+          <EmptyState message="Nothing loaded yet, and there are no seed examples in this build. Paste a milestone link above." ctaLabel="See how it works" ctaHref="/how" />
+        ))}
       {phase.kind === "loading" && (
-        <p className="max-w-[68ch] rounded-md border border-line p-4">Reading the milestone and its issues from GitHub...</p>
+        <Skeleton label="Reading the milestone and its issues from GitHub...">
+          <SkeletonBlock className="h-56 w-full" />
+        </Skeleton>
       )}
-      {phase.kind === "error" && <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent">{phase.message}</p>}
+      {phase.kind === "error" && (
+        <ErrorState title="The milestone could not be read" message={phase.message} onRetry={() => void read(lastRead || url)}>
+          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
+      )}
       {phase.kind === "ready" && (
         <PreviewCard
           preview={phase.preview}
           opening={opening}
+          blocked={openBlocked || pendingOpen !== null}
           label={marketLabel(adapter.mode, phase.preview.source)}
           realLive={realLive(phase.preview)}
           demoMarket={demoMarket}
@@ -196,39 +275,28 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
           onOpen={() => void open(phase.preview)}
         />
       )}
+      {pendingOpen && (
+        <ConfirmStep
+          what={`Open a pm-AMM market at ${pct(pendingOpen.price)} with ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity, ending ${fmtTime(pendingOpen.endTs * 1000)}`}
+          address={burner.wallet?.address ?? null}
+          onConfirm={() => void confirmOpen()}
+          onCancel={cancelOpen}
+          disabled={burner.state === "tx-pending"}
+        />
+      )}
       {openError && (
-        <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent" role="alert">
-          {openError}
-        </p>
+        <ErrorState
+          title="The market is not open"
+          message={openError}
+          retryLabel="Try again"
+          onRetry={() => phase.kind === "ready" && void open(phase.preview)}
+        >
+          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
       )}
-      {wallet && !wallet.simulated && (
-        <WalletNote wallet={wallet} onCheck={() => phase.kind === "ready" && void checkWallet(phase.preview.room.id)} />
-      )}
-    </div>
-  );
-}
-
-/** Burner wallet state for live rooms: address, balances, and what to do when SOL is missing. */
-export function WalletNote({ wallet, onCheck }: { wallet: FundedWallet; onCheck: () => void }) {
-  return (
-    <div className="max-w-[68ch] space-y-2 rounded-md border border-line p-4 text-sm leading-relaxed">
-      <p className="break-all">
-        Burner wallet {wallet.address} holds {wallet.balance.toFixed(1)} mUSDC and {(wallet.sol ?? 0).toFixed(3)} devnet SOL. Its key stays in
-        this browser.
-      </p>
-      {wallet.hint && <p>{wallet.hint}</p>}
-      {wallet.needsSol && (
-        <p>
-          The devnet airdrop was refused. Send a little devnet SOL to the address above from{" "}
-          <a className="underline underline-offset-4" href={SOLANA_FAUCET_URL} target="_blank" rel="noreferrer">
-            faucet.solana.com
-          </a>
-          , then check again.
-        </p>
-      )}
-      <Button size="sm" variant="outline" onClick={onCheck}>
-        Check balance again
-      </Button>
+      {liveRoomId && <WalletPanel burner={burner} />}
     </div>
   );
 }
@@ -236,6 +304,7 @@ export function WalletNote({ wallet, onCheck }: { wallet: FundedWallet; onCheck:
 function PreviewCard({
   preview,
   opening,
+  blocked,
   label,
   realLive,
   demoMarket,
@@ -244,6 +313,7 @@ function PreviewCard({
 }: {
   preview: Preview;
   opening: boolean;
+  blocked: boolean;
   label: string;
   realLive: boolean;
   demoMarket: boolean;
@@ -282,16 +352,17 @@ function PreviewCard({
             <input type="checkbox" className="mt-1" checked={demoMarket} onChange={(e) => onDemoMarket(e.target.checked)} />
             <span>
               Short demo market (ends in {DEMO_MARKET_SECONDS / 60} minutes). The market then ends near {fmtTime(demoEnd)} instead of{" "}
-              {fmtDay(room.dueOn)}, and YES means the milestone closed before that end.
+              {fmtDay(room.dueOn)}, and YES means the milestone closed before that end. Needed when the due date is under{" "}
+              {MIN_MARKET_SECONDS / 60} minutes or over {MAX_MARKET_SECONDS / 86_400} days away.
             </span>
           </label>
         )}
-        <Button size="lg" variant="ink" onClick={onOpen} disabled={opening}>
+        <Button size="lg" variant="ink" onClick={onOpen} disabled={opening || (realLive && !resolved && blocked)}>
           {opening ? "Opening the room..." : resolved ? "Open the settled room" : `Open the market at ${pct(clampProbability(m.probability))}`}
         </Button>
         <span className="text-sm text-deep">
           {realLive
-            ? `${label}: opening sends a devnet transaction from this browser's burner wallet and puts ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity in.`
+            ? `${label}: opening asks you to confirm, then sends a devnet transaction from this browser's burner wallet and puts ${MARKET_LIQUIDITY_USDC} mUSDC of liquidity in.`
             : `${label} The price still follows the pm-AMM curve.`}
         </span>
       </CardFooter>
