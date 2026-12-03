@@ -1,13 +1,20 @@
-// npm run proof: runs two checks and writes what it actually ran into README.md.
+// npm run proof: runs three checks and writes what it actually ran into README.md.
 //  (a) devnet: JSON-RPC getAccountInfo and getSignaturesForAddress for the pm-AMM program,
 //      with measured latency. A program read proves the program is live on devnet; it does
 //      not prove that Velmar created a market.
 //  (b) tests: `node --experimental-strip-types --test tests/core.test.mjs` via child_process.
+//  (c) lifecycle: a fresh in-memory keypair, one airdrop attempt, the PREDICT mUSDC faucet,
+//      then @pm-amm/sdk (CJS build, loaded with createRequire): createMarket (360 s,
+//      initialPriceBps 6200, 50 mUSDC), one 5 mUSDC NO swap, and a read of the account.
+//      It does not resolve: resolveMarket is accepted only after the market's end.
+//      The keypair's secret is never printed or written. Capped at 60 s overall.
 // Each block is rewritten between <!-- PROOF:BEGIN name --> and <!-- PROOF:END name -->.
 // On failure the block says "Not run in this build: <reason>". Always exits 0.
+// This script is the one place outside lib/adapter/pm-amm-client.ts that loads @pm-amm/sdk.
 
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -95,6 +102,135 @@ function testsBlock() {
   ].join("\n");
 }
 
+// ---- (c) lifecycle ----
+
+const MUSDC_MINT = "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ";
+const PREDICT_FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
+const LIFECYCLE_CAP_MS = 60_000;
+const MARKET_SECONDS = 360;
+const INITIAL_PRICE_BPS = 6200;
+const LIQUIDITY_USDC = 50;
+const SWAP_MICRO = 5_000_000; // 5 mUSDC
+const SWAP_MIN_OUT_MICRO = 4_750_000; // a NO buy at ~38% returns ~12.9 NO; 4.75 is a loose floor
+
+/** Short, our own words around a provider message's first line. Never includes key material. */
+const why = (e) => (e instanceof Error ? e.message.split("\n")[0].slice(0, 140) : "unknown error");
+
+async function lifecycleSteps(progress) {
+  const require = createRequire(import.meta.url);
+  // One copy of each package through require, so PublicKey checks match inside the SDK.
+  const web3 = require("@solana/web3.js");
+  const anchor = require("@anchor-lang/core");
+  const sdk = require("@pm-amm/sdk");
+  const { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, VersionedTransaction } = web3;
+
+  const conn = new Connection(RPC, "confirmed");
+  const kp = Keypair.generate();
+  progress.wallet = kp.publicKey.toBase58();
+  const mint = new PublicKey(MUSDC_MINT);
+
+  // One airdrop attempt.
+  try {
+    const sig = await conn.requestAirdrop(kp.publicKey, Math.round(0.5 * LAMPORTS_PER_SOL));
+    const bh = await conn.getLatestBlockhash();
+    await conn.confirmTransaction({ signature: sig, ...bh }, "confirmed");
+    progress.airdrop = sig;
+  } catch (e) {
+    throw new Error(`the devnet airdrop was refused (${why(e)}), so the fresh keypair has no SOL for fees`);
+  }
+
+  // PREDICT faucet: one request.
+  const res = await fetch(PREDICT_FAUCET_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ wallet: progress.wallet, address: progress.wallet }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  progress.faucetStatus = res.status;
+  if (!res.ok) throw new Error(`the PREDICT faucet answered HTTP ${res.status}`);
+
+  const usdcBalance = async () => {
+    const r = await conn.getParsedTokenAccountsByOwner(kp.publicKey, { mint });
+    return r.value.reduce((s, a) => s + Number(a.account.data.parsed?.info?.tokenAmount?.uiAmount ?? 0), 0);
+  };
+  let usdc = 0;
+  for (let i = 0; i < 6; i++) {
+    usdc = await usdcBalance();
+    if (usdc >= LIQUIDITY_USDC + SWAP_MICRO / 1e6) break;
+    await new Promise((r) => setTimeout(r, 2_000));
+  }
+  progress.usdc = usdc;
+  if (usdc < LIQUIDITY_USDC + SWAP_MICRO / 1e6) {
+    throw new Error(`the faucet left ${usdc} mUSDC on the keypair; the run needs ${LIQUIDITY_USDC + SWAP_MICRO / 1e6}`);
+  }
+
+  const sign = (tx) => {
+    if (tx instanceof VersionedTransaction) tx.sign([kp]);
+    else tx.partialSign(kp);
+    return tx;
+  };
+  const wallet = {
+    publicKey: kp.publicKey,
+    payer: kp,
+    signTransaction: async (tx) => sign(tx),
+    signAllTransactions: async (txs) => txs.map(sign),
+  };
+  const provider = new anchor.AnchorProvider(conn, wallet, { commitment: "confirmed", preflightCommitment: "confirmed" });
+  const client = sdk.PmAmmClient.fromProvider(provider, new PublicKey(PROGRAM), mint);
+
+  const created = await client.send.createMarket({
+    name: "Velmar proof",
+    durationSecs: MARKET_SECONDS,
+    initialPriceBps: INITIAL_PRICE_BPS,
+    depositUsdc: LIQUIDITY_USDC,
+    collateralMint: mint,
+  });
+  progress.market = created.marketPda;
+  progress.createSig = created.signature;
+
+  const market = new PublicKey(created.marketPda);
+  progress.swapSig = await client.send.swap(market, "usdcToNo", SWAP_MICRO, SWAP_MIN_OUT_MICRO);
+
+  const acc = await client.fetchMarket(market);
+  if (!acc) throw new Error("the market account was not found right after it was created");
+  progress.readBps = acc.initialPriceBps;
+  progress.startTs = Number(acc.startTs.toString());
+  progress.endTs = Number(acc.endTs.toString());
+  progress.resolved = Boolean(acc.resolved);
+}
+
+async function lifecycleBlock() {
+  const t0 = performance.now();
+  const progress = {};
+  let timer;
+  const cap = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ capped: true }), LIFECYCLE_CAP_MS);
+    timer.unref?.();
+  });
+  const outcome = await Promise.race([lifecycleSteps(progress).then(() => ({ ok: true }), (e) => ({ ok: false, reason: why(e) })), cap]);
+  clearTimeout(timer);
+  const ms = Math.round(performance.now() - t0);
+
+  const done = [];
+  if (progress.market) done.push(`- \`createMarket\` (${MARKET_SECONDS} s, initialPriceBps ${INITIAL_PRICE_BPS}, ${LIQUIDITY_USDC} mUSDC): market ${progress.market}, signature ${progress.createSig}.`);
+  if (progress.swapSig) done.push(`- \`swap\` usdcToNo, 5 mUSDC: signature ${progress.swapSig}.`);
+
+  if (!outcome.ok) {
+    const reason = outcome.capped ? `the run passed the ${LIFECYCLE_CAP_MS / 1000} s cap` : outcome.reason;
+    return [`Not run in this build: ${reason} (${stamp()}, ${ms} ms).`, ...(done.length ? ["", "Steps that did complete before it stopped:", "", ...done] : [])].join("\n");
+  }
+  return [
+    `Ran ${stamp()} against ${RPC} by \`npm run proof\`, with a fresh in-memory keypair ${progress.wallet} (its secret is never printed).`,
+    "",
+    `- Funding: devnet airdrop ${progress.airdrop.slice(0, 16)}..., PREDICT faucet HTTP ${progress.faucetStatus}, ${progress.usdc} mUSDC on the keypair.`,
+    ...done,
+    `- \`fetchMarket\`: initialPriceBps read back ${progress.readBps}, startTs ${progress.startTs}, endTs ${progress.endTs} (${progress.endTs - progress.startTs} s), resolved ${progress.resolved}.`,
+    `- Measured: ${ms} ms for the whole block.`,
+    "",
+    "Not resolved here: `resolveMarket` is authority-only and accepted only after the market's end, so this block does not wait the 360 s. The browser flow (creator tab settles at the end, winner claims) is the manual check in HANDOFF.md.",
+  ].join("\n");
+}
+
 function replaceBlock(text, name, body) {
   const begin = `<!-- PROOF:BEGIN ${name} -->`;
   const end = `<!-- PROOF:END ${name} -->`;
@@ -106,12 +242,19 @@ function replaceBlock(text, name, body) {
 
 const devnet = await devnetBlock();
 const tests = testsBlock();
+let lifecycle;
+try {
+  lifecycle = await lifecycleBlock();
+} catch (e) {
+  lifecycle = `Not run in this build: ${why(e)} (${stamp()}).`;
+}
 try {
   let readme = readFileSync(readmePath, "utf8");
   readme = replaceBlock(readme, "devnet", devnet);
   readme = replaceBlock(readme, "tests", tests);
+  readme = replaceBlock(readme, "lifecycle", lifecycle);
   writeFileSync(readmePath, readme);
-  console.log("proof: README.md updated (devnet and tests blocks)");
+  console.log("proof: README.md updated (devnet, tests and lifecycle blocks)");
 } catch (e) {
   console.log(`proof: README.md not updated (${e instanceof Error ? e.message : "unknown"})`);
 }

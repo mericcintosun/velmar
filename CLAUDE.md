@@ -5,8 +5,10 @@
 - `npm run dev`: local server at http://localhost:3000
 - `npm run build`: production build (must stay green, TypeScript strict)
 - `npm run seed`: writes `fixtures/seed.json` from `lib/data/seed.ts` (Node 22.6 or newer)
-- `npm test`: `node:test` over `lib/market-core.ts` and `outcomeFor` (Node 22.7 or newer)
-- `npm run proof`: devnet program read plus the test run, written into the README PROOF blocks (always exits 0)
+- `npm test`: `node:test` over `lib/market-core.ts`, `lib/market-history.ts` and `outcomeFor` (Node 22.7 or newer)
+- `npm run proof`: devnet program read, the test run and a create plus swap lifecycle, written into the README PROOF blocks (always exits 0, 60 s cap on the lifecycle)
+- `npm run demo:reset`: `npm run seed`, then prints what resets (seed rooms) and what does not (devnet markets, burner keys, GitHub state)
+- `node scripts/demo-fund.mjs <funder-keypair.json> <burner address> [...]`: 0.05 devnet SOL to each burner, devnet only
 - `contracts/` builds separately: `cd contracts && anchor keys sync && anchor build`.
 
 ## Stack pitfalls
@@ -16,9 +18,14 @@
 - Never hand-edit program ids (`declare_id!`, `Anchor.toml`); `anchor keys sync` owns them.
 - IDENTITY.md is law for colors, fonts, routes, layout and motion.
 - Market actions go through `getAdapter()` in `lib/adapter/index.ts`. `ADAPTER_MODE=real` switches to `lib/adapter/real.ts`; anything else is the fake adapter.
-- `process.env` is read only in `lib/config.ts` (plus `next.config.ts` at build time). `@pm-amm/sdk` is imported only in `lib/adapter/pm-amm-client.ts`, loaded with `await import()`.
+- `process.env` is read only in `lib/config.ts` (plus `next.config.ts` at build time). `@pm-amm/sdk` is imported by app code only in `lib/adapter/pm-amm-client.ts`, loaded with `await import()`. The one exception is `scripts/proof.mjs`, which loads the SDK's CJS build with `createRequire` for the lifecycle proof.
 - Devnet only: every RPC URL passes `assertDevnet` in `lib/config.ts`. The same pm-AMM program id runs on mainnet with real USDC.
 - The burner secret lives in the browser's localStorage only. Never log it, send it, or give it a `NEXT_PUBLIC_` name.
+- `lib/store.ts` is the only wrapper for market history and per-room memory. Components never touch `localStorage` or the history RPC calls directly.
+- Every write goes through `runOnce` in `lib/write-guard.ts` (`open:<room>`, `swap:<market>`, `claim:<market>`, `settle:<market>`). Live trades and market opening need the inline Confirm step; settlement never asks.
+- Room data enters through `useRoomData` (`components/use-room-data.ts`); the wallet state machine is `useBurnerWallet` in `components/wallet-panel.tsx`.
+- Files loaded by `node --experimental-strip-types` (`lib/market-core.ts`, `lib/market-history.ts`, `lib/github.ts`, `lib/data/seed.ts`) have no `@/` runtime imports; type-only imports are fine.
+- The pm-AMM swap emits no event; fills are read from token balance changes (`lib/market-history.ts`). A market lasts 5 minutes to 30 days; settlement is authority-only and only after the end.
 
 ## Never touch
 

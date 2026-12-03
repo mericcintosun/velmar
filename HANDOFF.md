@@ -99,6 +99,75 @@ Mocked (each one method in `lib/adapter/fake.ts`, marked `TODO: swap mock for ..
 </Link>
 ```
 
+## Phase 3 (the whole demo path on real data)
+
+### Goal
+
+Every step of DEMO.md "Live devnet variant" runs on real data and survives a reload: the team price line comes from the market's devnet history, closing issues on GitHub moves the model line, every write is guarded, and the seed walkthrough stays as the labeled fallback.
+
+### Status
+
+Written by reading and editing files only. Nothing was installed, built, run, tested or sent to devnet in this session, and nothing on chain has been executed by this app yet. All five slices are written; none was cut.
+
+- S1 history: `lib/market-history.ts` (pure `fillFromTx`, `fillsFrom`, `seriesFromFills`), `lib/solana.ts` (`marketSignatures` limit 50, `parsedSummaries` at most 4 at a time, failed transactions skipped), `lib/store.ts` (`loadMarketHistory` caches parsed transactions by signature and fetches only new ones). `ChainMarket` and `MarketState` carry `startTs`, `initialPrice`, `yesMint`, `noMint`. The room's team line and Transactions list come from history; `pricePoints` is gone.
+- S2 gaps and guards: `MAX_MARKET_SECONDS` (30 days) in `lib/config.ts`, `marketEndTs` returns `reason: "too-long"`; issue counts through `checkResolution` re-read the issues when they change; poll plan 60 s, creator 20 s on a demo market, creator 10 s in the last 2 minutes; settlement compares `market.authority` with `adapter.walletAddress()`; settlement ErrorState after two failures; 2% fee off the quote; `runOnce` in `lib/write-guard.ts`; recall before create; history re-read after an unknown swap; faucet `idempotencyKey`; `FALLBACK_ROOM_HREF`; seed issue renamed.
+- S3 wallet: `lib/wallet-state.ts`, `components/wallet-panel.tsx` (`useBurnerWallet`, `WalletPanel` with eight `case` branches and a `never` check, `ConfirmStep`, `WalletNote` moved here).
+- S4 states: `components/states.tsx`, the four loading files, `app/error.tsx`, `useRoomData` in `components/use-room-data.ts`, `next/image` in `scene-slot.tsx` and `brand-mark.tsx`.
+- S5: `scripts/demo-reset.mjs`, `scripts/demo-fund.mjs`, the `lifecycle` block in `scripts/proof.mjs`, docs.
+
+### Decisions
+
+- **Persistence: "the step's proof IS the chain".** Live market state and history are read from devnet, with no mirror database. Seed rooms use the seed constants in memory. `localStorage` holds only the burner key and the last market address per room (`velmar.room.<id>.market`, through `lib/store.ts`). Rejected: KV (no shared mutable state outside the chain), Postgres (no relational reads). No migrations, no schema push, no store secret, no new `NEXT_PUBLIC_` variable, no new env key. `.farm-live.json` stays `{ "requiredEnv": [], "optionalEnv": [] }`.
+- `demo:reset` is a no-op for the chain: a market cannot be deleted, each rehearsal opens a new market on the milestone's current state, and a room shows only the market in its `?m=` link, so old markets do not change what is on screen. Seed rooms reset on reload. GitHub has to be reopened by hand.
+- Fills: the fee payer's pre and post token balances. Buy = mUSDC down and exactly one of YES or NO up. Gross = mUSDC spent, divided by 0.99 when the trader is the market authority (half the fee returns to them). YES price = `0.98 * gross / shares` for a YES buy, `1 - 0.98 * gross / shares` for a NO buy, clamped to 0..1. Series: opening point (`startTs`, `initialPrice`), one point per fill, then the current account price.
+- The store caches transaction summaries (balances) rather than fills, because the mints and authority needed to read a fill come from the market account; fills are derived in `useRoomData` from both. A transaction the RPC cannot return yet is not cached, so the next poll asks again.
+- History runs inside the existing visible-tab 5 s market interval, beside the market read, never after it. A history failure keeps the last series and shows a note; trading is not blocked.
+- GitHub poll: one self-scheduling loop that reads the deadline, creator and demo flags from a ref, so no effect chains off another fetch. Non-creator tabs stay at 60 s because they read settlement from the chain.
+- Issue refresh: `ResolutionCheck` carries GitHub's `openIssues` and `closedIssues` counters; a change triggers one `fetchMilestone` and a rebuilt room (opening time kept). The counters include pull requests, so a merged PR can also trigger a re-read (2 requests).
+- Wallet states for a burner: `disconnected` (no mUSDC and no SOL read, button to set up), `connecting`, `wrong-network` (genesis hash check; the switch rebuilds the shared `Connection` and the SDK client is rebuilt on its next call because it compares connections), `idle`, `tx-pending` (submit disabled), `tx-confirmed`, `tx-rejected` ("You cancelled. Nothing was sent."), `tx-failed` (hint plus whether the market was re-read, plus the fallback link). The RPC switch lives in memory for the tab; a reload returns to the configured RPC.
+- Faucet idempotency: in-memory `Map` keyed by `wallet|idempotencyKey` (client key `wallet:UTC hour`). Pending and successful answers are shared, failed ones dropped. Per serverless instance only; the faucet's own hourly limit is the backstop.
+- `lib/github.ts` got its own 10 s timeout and one retry for GET reads (constants repeated there because the test runner cannot resolve `@/`). `GithubError` now sets its `name`, so `toVelmarError` passes its hint through.
+- `demo:fund` is not an npm script (only `demo:reset` was approved); run `node scripts/demo-fund.mjs` directly.
+
+### Failed attempts
+
+None run (no commands available in this session).
+
+### Files changed
+
+New: `lib/market-history.ts`, `lib/store.ts`, `lib/write-guard.ts`, `lib/wallet-state.ts`, `components/wallet-panel.tsx`, `components/states.tsx`, `components/use-room-data.ts`, `scripts/demo-reset.mjs`, `scripts/demo-fund.mjs`.
+
+Changed: `lib/types.ts`, `lib/config.ts`, `lib/market-core.ts`, `lib/solana.ts`, `lib/github.ts`, `lib/schemas.ts`, `lib/data/seed.ts`, `lib/adapter/real.ts`, `lib/adapter/fake.ts`, `lib/adapter/pm-amm-client.ts`, `app/api/faucet/route.ts`, `app/page.tsx`, `app/error.tsx`, `app/loading.tsx`, `app/forecast/page.tsx`, `app/forecast/loading.tsx`, `app/forecast/[id]/page.tsx`, `app/forecast/[id]/loading.tsx`, `app/how/page.tsx`, `app/how/loading.tsx`, `components/room-view.tsx`, `components/forecast-workspace.tsx`, `components/devnet-probe.tsx`, `components/scene-slot.tsx`, `components/brand-mark.tsx`, `tests/core.test.mjs`, `scripts/proof.mjs`, `package.json`, `README.md`, `DEMO.md`, `CLAUDE.md`, `HANDOFF.md`, `.farm-commits.json`.
+
+### Commands run
+
+None.
+
+### Open questions
+
+1. **`winningSide` encoding** (assumed 1 = YES, 2 = NO in `pm-amm-client.ts` `sideFrom`). The first live settlement verifies it: the settled side on screen must match the explorer.
+2. **Quote depth.** The live trade estimate applies the 2% fee, then uses the room's local liquidity (`room.liquidity`, 40) on the local curve, not the chain's `lZero`/reserves. It is labeled an estimate; the fill is read back from the chain.
+3. **No priority fee.** The SDK documents none; a congested devnet may need resends by hand (the app never resends blind).
+4. **Faucet idempotency is per serverless instance.** Two instances can each forward one request; the faucet's hourly limit stops the second.
+5. **Buffer polyfill.** The SDK says browsers need one. Next usually provides it; check the console for `Buffer is not defined` on the first live run.
+6. **PREDICT faucet amount** and body field name are still unconfirmed; the proof lifecycle block records the faucet's HTTP status and the mUSDC that arrived.
+7. **History window.** Only the latest 50 signatures are read per poll; older trades stay in the in-memory cache once seen, but a fresh tab on a market with more than 50 transactions starts the line from the 50 most recent.
+
+### Manual checklist (human)
+
+1. `npm install`, `npm run build` (zero TypeScript errors), `npm test`, `npm run proof` (check the lifecycle block: market address, `initialPriceBps` read back 6200).
+2. `npm run demo:reset`, then the seed walkthrough three times in a row: identical results, no step over 5 seconds.
+3. Hold about 0.2 devnet SOL in a funder keypair (https://faucet.solana.com/). Open the live room in two browser profiles, copy each burner address from the wallet panel, run `node scripts/demo-fund.mjs <funder.json> <addr A> <addr B>`. Press "Set up the burner wallet" in each (mUSDC faucet, once per wallet per hour; each new market takes 50 mUSDC, so check the creator's balance before repeat runs).
+4. On the live URL with `ADAPTER_MODE=real` (confirm the room says "pm-AMM on Solana devnet"): open a short demo market (Confirm), cancel one trade (expect "You cancelled. Nothing was sent."), confirm one trade, reload both profiles (line and Transactions list come back), close two issues on GitHub (model line moves within one poll), close the milestone, wait for the end, watch the creator's tab settle by itself, claim. Check the settled side on the explorer (verifies `winningSide`).
+5. Space live reruns out: they share GitHub's 60 requests an hour per IP.
+6. Console: look for a `Buffer` error. Exercise `wrong-network` with a temporary local edit (for example a Helius key pointing at another cluster) and press "Switch to public devnet RPC".
+7. After a finished run, reopen the milestone and the closed issues on GitHub by hand.
+8. Repeat the tripwire greps from the Phase 3 spec.
+
+### Next best step
+
+Run the manual checklist above end to end once, record the explorer links, and fix whatever the first live run shows (most likely the `winningSide` encoding, the faucet body, or the Buffer polyfill). Then kit signatures 2 and 3.
+
 ## Phase 2 (real pm-AMM market on devnet)
 
 ### Goal
@@ -106,6 +175,16 @@ Mocked (each one method in `lib/adapter/fake.ts`, marked `TODO: swap mock for ..
 Make the pm-AMM market lifecycle (create, swap, resolve, claim) real on Solana devnet, program `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`, mUSDC mint `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`, for live GitHub rooms. DEMO.md step 6 becomes real for a live room: the milestone closes on GitHub, the room settles its market with nobody pressing a button, the winner claims.
 
 ### Open questions (read first)
+
+**Corrected in Phase 3** (checked against the installed `@pm-amm/sdk` 0.2.0 and `@anchor-lang/core` 1.2.2; items 1 to 4, 8 and 10 below predate the repair round):
+- 1: `resolveMarket` is authority-only and allowed only after expiry. `SETTLE_ONLY_AFTER_END = true` stays; it is no longer a guess.
+- 2: `send.createMarket` takes `initialPriceBps`, and the market account has `startTs`, `initialPriceBps`, `yesMint`, `noMint`. `OPENING_PRICE` stays `"model"`.
+- 3: the SDK calls in `lib/adapter/pm-amm-client.ts` match `dist/index.d.ts`. Still unverified: the `winningSide` u8 encoding (assumed 1 = YES, 2 = NO).
+- 4: pinned to `@pm-amm/sdk` `^0.2.0` and `@anchor-lang/core` `^1.2.2`.
+- 8: no priority fee option is documented; `PRIORITY_FEE_MICROLAMPORTS` was removed from `lib/config.ts`. `send.*` adds the compute budget and token accounts itself.
+- 10: the seed issue is now "Benchmark suite for range scans".
+- Also: a market lasts 5 minutes to 30 days (`InvalidMarketDuration`); swaps emit no event; a USDC buy pays 2%, half to the DAO and half to the market creator.
+- The Decisions lines "The chart's team line is the prices this tab has polled" and "GitHub poll for a live market: 60 s, 10 s within 2 minutes" are replaced by Phase 3 (history from chain; new poll plan).
 
 1. **Early resolution is assumed NOT allowed.** Research says the creator resolves only after `end_ts`. `@pm-amm/sdk` was not in `node_modules` during this session, so the IDL could not be read. Velmar therefore never sends a settlement before the market end (`SETTLE_ONLY_AFTER_END = true` in `lib/config.ts`). After the milestone closes, the room shows "Milestone closed on GitHub. The pm-AMM allows settlement from <time>." and the creator's tab settles at that time. README, DEMO.md, `/how` and the landing band no longer say "within seconds of the close". If the IDL turns out to allow early settlement, set the flag to `false` and restore the faster wording.
 2. **Initial price parameter not verified.** `lib/adapter/pm-amm-client.ts` passes `initialPrice` (the burndown probability, clamped to 0.01..0.99) to `send.createMarket`. If the build reports that the field does not exist: drop it from the call and set `OPENING_PRICE = "program-default"` in the same file. `MarketHandle.openingPrice` carries that value, but the UI does not show it yet; add one line to the room notice ("opened at the program's default price") when you flip it. The labelled opening swap alternative was not built.

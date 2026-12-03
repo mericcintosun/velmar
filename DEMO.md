@@ -12,7 +12,7 @@
 
 ## Steps (seed walkthrough, the insurance path)
 
-Works in both modes with no network beyond the page itself. Every seed room says "Sample data, simulated market: no devnet transaction." on screen.
+Works in both modes with no network beyond the page itself. Run `npm run demo:reset` first; a reload of a seed room resets it. Every seed room says "Sample data, simulated market: no devnet transaction." on screen.
 
 1. **`/`** (`app/page.tsx`): read the problem in the first band, glance at the hero chart. Click "Open the example room".
 2. **`/forecast?example=tidepool-labs--harbor--14`** (`app/forecast/page.tsx`): the Harbor milestone is preloaded and the burndown model probability is shown. Click "Open the market at N%", where N is the number on screen. The room is opened (simulated for seed rooms).
@@ -24,15 +24,17 @@ Works in both modes with no network beyond the page itself. Every seed room says
 
 ## Live devnet variant (`ADAPTER_MODE=real`)
 
-Needs a public repository you can close a milestone in, two browser profiles, and a little devnet SOL for each burner (see HANDOFF.md checklist).
+Needs a public repository you can close a milestone in (with at least four open issues), two browser profiles, and a little devnet SOL for each burner (`node scripts/demo-fund.mjs`, see HANDOFF.md checklist). Before recording, open the room once in each profile and press "Set up the burner wallet" so the mUSDC faucet has run; the recording then shows no faucet and no signup.
 
-1. **`/forecast`**: paste the milestone URL. The preview reads it from GitHub and says "pm-AMM on Solana devnet". Tick "Short demo market (ends in 6 minutes)" unless the due date is more than 5 minutes away and you want to wait for it. Click "Open the market at N%". The burner wallet is funded (mUSDC faucet, one SOL airdrop attempt); the creator's burner opens the market and the page moves to `/forecast/<id>?m=<market address>`.
-2. **Room:** the notice shows the market address as an explorer link and its end time in words. Click "Copy room link" (the link keeps `?m=`).
-3. **Second profile:** open the link. It gets its own burner and mUSDC, buys 20 mUSDC of NO. Within one 5 second poll the team price moves on both screens; the alarm shows if the gap passes 15 points.
-4. **GitHub:** close the milestone. Within one GitHub poll (every 10 seconds in the last two minutes before the end) the room shows "Milestone closed on GitHub. The pm-AMM allows settlement from <time>."
-5. **At the market end:** the creator's tab sends the settlement by itself; both rooms read it from the chain and flip to resolved YES. The YES holder clicks "Claim". Each transaction has an explorer link under "Transactions".
+Each step names the file that runs it for real and the fallback if the live path fails. Every live failure shows a retry and a link "Open the simulated example room instead", which goes to the seed walkthrough above (`/forecast/tidepool-labs--harbor--14`, `components/room-view.tsx` on `lib/adapter/fake.ts`). No devnet transaction is ever faked for a live room.
 
-Velmar settles only after the market's end time (research says the pm-AMM rejects an earlier settlement; not yet checked against the IDL), so the room flips at the end time, not seconds after the close. The short demo market keeps that wait under 6 minutes.
+1. **`/forecast`** (real: `components/forecast-workspace.tsx`, `lib/adapter/real.ts` `createMarket`; fallback: `lib/adapter/fake.ts` via the example link): paste the milestone URL. The preview reads it from GitHub and says "pm-AMM on Solana devnet". Tick "Short demo market (ends in 6 minutes)" unless the due date is between 5 minutes and 30 days away and you want to wait for it. Click "Open the market at N%". An inline step says "Open a pm-AMM market at N% with 50 mUSDC of liquidity, ending <time> on Solana devnet": click Confirm (Cancel says "You cancelled. Nothing was sent."). The page moves to `/forecast/<id>?m=<market address>`. If this browser already has an open market for the room, it goes there instead of opening a second one.
+2. **Room** (real: `components/use-room-data.ts` market read; fallback: same link): the notice shows the market address as an explorer link and its end time in words. Click "Copy room link" (the link keeps `?m=`).
+3. **Second profile** (real: `lib/adapter/real.ts` `executeSwap`, `lib/store.ts` `loadMarketHistory`; fallback: same link): open the link, enter 20, click "Buy NO", then Confirm on the inline step (side, amount, devnet). Within one 5 second poll the team price moves on both screens and the trade appears under "Transactions" in both, read from the market's devnet history; the alarm shows if the gap passes 15 points. Reload both: the line and the list come back from the chain.
+4. **GitHub, issues** (real: `lib/github.ts` `checkResolution` counts, then `fetchMilestone`; fallback: "Simulate: close two issues" in the example room): close two issues on GitHub. Within one GitHub poll the room re-reads the issues, the "Still open" list shrinks and the model line moves. "Check GitHub now" does the same at once.
+5. **GitHub, milestone, then the market end** (real: settlement effect in `components/room-view.tsx`, `lib/adapter/real.ts` `resolveMarket` and `claimWinnings`; fallback: "Simulate: close the milestone on GitHub" in the example room): close the milestone. Within one GitHub poll the room shows "Milestone closed on GitHub. The pm-AMM allows settlement from <time>." At the market end the creator's tab sends the settlement by itself; both rooms read it from the chain and flip to resolved YES. The YES holder clicks "Claim". Each transaction has an explorer link under "Transactions".
+
+The pm-AMM accepts a settlement only from the market's creator and only after its end time, so the room flips at the end time, not seconds after the close. The short demo market keeps that wait under 6 minutes. Polls: every tab checks GitHub once a minute; the creator's tab every 20 seconds on a short demo market and every 10 seconds in the last two minutes.
 
 Use the numbers on screen when narrating; they come from the data and the pm-AMM curve, so they are not written here.
 
@@ -40,7 +42,7 @@ Use the numbers on screen when narrating; they come from the data and the pm-AMM
 
 - **Seed rooms, in both modes:** opening, trades, resolution and claims go through `lib/adapter/fake.ts` with no transaction. Trades stay in the browser tab; a reload drops them. The "Simulate:" buttons stand in for closing issues and the milestone on GitHub; the resolution poller is real code reading the simulated close.
 - **Every room in fake mode (the default):** the same simulated market. A live milestone is still read from GitHub, and the room still resolves itself from GitHub's answer.
-- **Live rooms in real mode:** nothing in the market is simulated. Written against the researched `@pm-amm/sdk` API and not yet run against devnet; the human check in HANDOFF.md confirms it.
-- **Not done in any mode:** the team price line is not rebuilt from chain history (it shows prices this tab polled), and the Velmar registry program (`open_room`, `record_outcome`) is not deployed or called.
+- **Live rooms in real mode:** nothing in the market is simulated. The team line and the Transactions list are rebuilt from the market's devnet history. Written against `@pm-amm/sdk` 0.2.0 as installed and not yet run in the browser against devnet; the human check in HANDOFF.md confirms it. Still unverified: the settled side's encoding (`winningSide`, assumed 1 = YES, 2 = NO), and the trade estimate uses the room's local liquidity, not the chain's depth.
+- **Not done in any mode:** the Velmar registry program (`open_room`, `record_outcome`) is not deployed or called.
 
 Real in both modes: keyless GitHub reads for any pasted public milestone, the Solana devnet probe on the room page and `/how`, the Poisson model and the pm-AMM math.
