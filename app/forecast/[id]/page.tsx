@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RoomView } from "@/components/room-view";
+import { ErrorState } from "@/components/states";
 import { getAdapter } from "@/lib/adapter";
+import { FALLBACK_ROOM_HREF } from "@/lib/adapter/real";
 import { parseRoomId } from "@/lib/github";
 import { questionFor } from "@/lib/model";
 import { marketAddressSchema } from "@/lib/schemas";
@@ -37,9 +39,15 @@ export default async function RoomPage({ params, searchParams }: { params: Param
         {room ? questionFor(room) : `Will ${ref?.owner}/${ref?.repo} milestone #${ref?.number} ship on time?`}
       </h1>
       {rawMarket && !marketAddress && (
-        <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent">
-          The market address in this link is not a Solana address. The room opens without a market.
-        </p>
+        <ErrorState
+          message="The market address in this link is not a Solana address. The room below opens without a market."
+          retryLabel="Open the room link without it"
+          retryHref={`/forecast/${id}`}
+        >
+          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
       )}
       {/* Live (non-seed) rooms are read from GitHub in the browser by RoomView, never on the server. */}
       <RoomView roomId={id} seedRoom={room} marketAddress={marketAddress} />

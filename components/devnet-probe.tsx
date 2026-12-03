@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { EmptyState, ErrorState, SkeletonBlock } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FALLBACK_ROOM_HREF } from "@/lib/adapter/real";
 import { fmtTime } from "@/lib/model";
 import { PM_AMM_PROGRAM_ID } from "@/lib/pm-amm";
 import { explorerUrl, probePmAmmProgram, readRoomRecord, rpcEndpoint, type ProgramProbe, type RoomRecord } from "@/lib/solana";
@@ -12,12 +14,15 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
   const [probe, setProbe] = useState<ProgramProbe | null>(null);
   const [record, setRecord] = useState<RoomRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
+    setError(null);
+    setProbe(null);
     probePmAmmProgram()
       .then((p) => live && setProbe(p))
-      .catch((e: unknown) => live && setError(e instanceof Error ? e.message : "Devnet RPC did not answer."));
+      .catch(() => live && setError("Devnet RPC did not answer the program read."));
     if (repo && milestoneNumber) {
       readRoomRecord(repo, milestoneNumber)
         .then((r) => live && setRecord(r))
@@ -26,7 +31,9 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
     return () => {
       live = false;
     };
-  }, [repo, milestoneNumber]);
+  }, [repo, milestoneNumber, attempt]);
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   return (
     <Card>
@@ -35,11 +42,17 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
         <CardDescription>Read live through the {rpcEndpoint().label}.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {!probe && !error && <p className="text-deep">Asking devnet for the pm-AMM program account...</p>}
+        {!probe && !error && (
+          <div className="space-y-2">
+            <p role="status" className="text-deep">
+              Asking devnet for the pm-AMM program account...
+            </p>
+            <SkeletonBlock className="h-4 w-3/4 bg-primary" />
+            <SkeletonBlock className="h-4 w-1/2 bg-primary" />
+          </div>
+        )}
         {error && (
-          <p className="rounded-md bg-bad p-3">
-            {error} The room keeps working on the local pm-AMM curve; retry by reloading.
-          </p>
+          <ErrorState message={`${error} The room keeps working on the local pm-AMM curve.`} retryLabel="Ask devnet again" onRetry={retry} />
         )}
         {probe && (
           <div className="space-y-2">
@@ -51,7 +64,7 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
               </a>{" "}
               at slot {probe.slot.toLocaleString("en-US")}.
             </p>
-            {probe.recent.length > 0 && (
+            {probe.recent.length > 0 ? (
               <ul className="space-y-1 text-deep">
                 {probe.recent.slice(0, 3).map((s) => (
                   <li key={s.signature}>
@@ -63,6 +76,13 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
                   </li>
                 ))}
               </ul>
+            ) : (
+              <EmptyState
+                tone="card"
+                message="No recent transactions on the program. Trade in the example room to see how a room moves."
+                ctaLabel="Open the example room"
+                ctaHref={FALLBACK_ROOM_HREF}
+              />
             )}
           </div>
         )}

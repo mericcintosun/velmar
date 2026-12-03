@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { hasBrandFile } from "@/lib/brand-files";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +19,15 @@ interface SceneSlotProps {
 export function SceneSlot({ n, alt, width, height, className }: SceneSlotProps) {
   const src = hasBrandFile(`scene-${n}`) ? `/brand/scene-${n}.png` : `/illustrations/scene-${n}.svg`;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt={alt} width={width} height={height} loading={n === 1 ? "eager" : "lazy"} className={cn("h-auto w-full max-w-full", className)} />
+    <Image
+      src={src}
+      alt={alt}
+      width={width}
+      height={height}
+      priority={n === 1}
+      unoptimized={src.endsWith(".svg")}
+      sizes="(min-width: 1024px) 960px, 100vw"
+      className={cn("h-auto w-full max-w-full", className)}
+    />
   );
 }

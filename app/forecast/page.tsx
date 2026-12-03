@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ForecastWorkspace } from "@/components/forecast-workspace";
+import { EmptyState } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAdapter } from "@/lib/adapter";
@@ -37,9 +38,7 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
           Rooms already trading
         </h2>
         {rooms.length === 0 && (
-          <p className="max-w-[68ch] rounded-md border border-line p-4">
-            No rooms yet. Paste a milestone link above to open the first one.
-          </p>
+          <EmptyState message="No rooms yet. Paste a milestone link above to open the first one." ctaLabel="See how a room works" ctaHref="/how" />
         )}
         <div className="grid gap-4 md:grid-cols-2">
           {rooms.map((r) => {

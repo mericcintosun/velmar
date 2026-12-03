@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LandingChart, type LandingRoom } from "@/components/landing-chart";
 import { SceneSlot } from "@/components/scene-slot";
+import { EmptyState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { getAdapter } from "@/lib/adapter";
 import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
@@ -60,7 +61,7 @@ export default async function Home() {
           {chartRooms.length > 0 ? (
             <LandingChart rooms={chartRooms} />
           ) : (
-            <p className="max-w-[68ch] rounded-md border border-line p-4">No rooms to chart yet. Open one from the workspace.</p>
+            <EmptyState message="No rooms to chart yet. Open one from the workspace." ctaLabel="Forecast a milestone" ctaHref="/forecast" />
           )}
         </div>
       </section>
@@ -71,7 +72,7 @@ export default async function Home() {
             When price and burndown drift {Math.round(ALARM_GAP * 100)} points apart, the manager hears it this week, not in the last week of the sprint.
           </h2>
           {ladder.length === 0 && (
-            <p className="max-w-[68ch] rounded-md border border-line p-4">No rooms are trading right now, so there is no gap to rank.</p>
+            <EmptyState message="No rooms are trading right now, so there is no gap to rank." ctaLabel="Open a room" ctaHref="/forecast" />
           )}
           <ol className="space-y-5" aria-label="Open rooms ranked by gap between burndown and team price">
             {ladder.map(({ room, snap }) => (

@@ -4,34 +4,40 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DevnetProbe } from "@/components/devnet-probe";
 import { DivergenceChart } from "@/components/divergence-chart";
-import { WalletNote } from "@/components/forecast-workspace";
+import { EmptyState, ErrorState, RoomSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useRoomData } from "@/components/use-room-data";
+import { ConfirmStep, WalletPanel, useBurnerWallet } from "@/components/wallet-panel";
 import { getAdapter } from "@/lib/adapter";
 import { closeIssues, simulateMilestoneClose } from "@/lib/adapter/fake";
+import { FALLBACK_ROOM_HREF } from "@/lib/adapter/real";
 import {
+  GITHUB_DEMO_CREATOR_POLL_MS,
   GITHUB_FINAL_POLL_MS,
-  GITHUB_FINAL_WINDOW_MS,
   GITHUB_POLL_MS,
   MARKET_POLL_MS,
-  MUSDC_MINT,
   SETTLE_ONLY_AFTER_END,
 } from "@/lib/config";
 import { SEED_NOW } from "@/lib/data";
 import { hintOf } from "@/lib/errors";
-import { checkResolution as checkGithubResolution, fetchMilestone, milestoneUrlForRoom, outcomeFor, parseRoomId, roomFromLive } from "@/lib/github";
-import { githubPollMs, marketLabel, ruleDeadlineIso, winningShares } from "@/lib/market-core";
+import { milestoneUrlForRoom } from "@/lib/github";
+import { marketLabel, winningShares } from "@/lib/market-core";
+import { SWAP_FEE_SHARE, shortAddress } from "@/lib/market-history";
 import { divergence, fmtDay, fmtTime, modelAt, outcomeOf, pct, points, questionFor, snapshot, type SeriesPoint } from "@/lib/model";
 import { MAX_TRADE, quoteSwap } from "@/lib/pm-amm";
 import { explorerUrl } from "@/lib/solana";
-import type { FundedWallet, MarketState, ResolutionCheck, Room, RoomStatus, Side, Trade } from "@/lib/types";
+import { clearRoomMemory, recallMarket } from "@/lib/store";
+import type { Room, RoomStatus, Side, Trade } from "@/lib/types";
+import { canSubmit } from "@/lib/wallet-state";
+import { runOnce } from "@/lib/write-guard";
 
 const adapter = getAdapter();
 /** Seed rooms: how often the room asks the adapter whether the milestone closed. */
 const SEED_POLL_MS = 3_000;
-/** Settlement attempts per page load: the first, plus one after a fresh chain read. Never a loop. */
+/** Settlement attempts before the room stops and shows a retry: the first, plus one after a fresh chain read. */
 const MAX_SETTLE_ATTEMPTS = 2;
 /** setTimeout cannot wait longer than about 24 days; longer waits re-arm. */
 const MAX_TIMER_MS = 2_000_000_000;
@@ -50,200 +56,89 @@ interface SentTx {
 }
 
 export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: string; seedRoom: Room | null; marketAddress?: string | null }) {
-  const ref = useMemo(() => parseRoomId(roomId), [roomId]);
-  const [room, setRoom] = useState<Room | null>(seedRoom);
-  const [asOf, setAsOf] = useState(() => Date.parse(SEED_NOW));
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const data = useRoomData({ roomId, seedRoom, marketAddress });
+  const { room, setRoom, asOf, onChain, hasMarket, market, githubClose, isCreator, demoMarket, refreshMarket, refreshHistory } = data;
+  const burner = useBurnerWallet(roomId, hasMarket);
+
   const [localTrades, setLocalTrades] = useState<Trade[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
-  const [funded, setFunded] = useState<FundedWallet | null>(null);
   const [amount, setAmount] = useState("20");
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [pendingTrade, setPendingTrade] = useState<{ side: Side; amount: number } | null>(null);
   /** Set when the simulated GitHub close happened; cleared once the room notices it. */
   const [closePending, setClosePending] = useState<string | null>(null);
+  const [sent, setSent] = useState<SentTx[]>([]);
+  const [settleTick, setSettleTick] = useState(0);
+  const [settleFailures, setSettleFailures] = useState(0);
+  const [settleError, setSettleError] = useState<string | null>(null);
+  const [remembered, setRemembered] = useState<string | null>(null);
+  const settleAttempts = useRef(0);
   const checking = useRef(false);
 
-  // ---- Real pm-AMM market state (live GitHub rooms in real mode) ----
-  const onChain = adapter.mode === "real" && !seedRoom;
-  const hasMarket = onChain && !!marketAddress;
-  const [market, setMarket] = useState<MarketState | null>(null);
-  const [marketError, setMarketError] = useState<string | null>(null);
-  const [mismatch, setMismatch] = useState<string | null>(null);
-  const [pricePoints, setPricePoints] = useState<{ t: number; price: number }[]>([]);
-  /** What GitHub says, once the milestone closed or the deadline passed; the chain is settled from it. */
-  const [githubClose, setGithubClose] = useState<ResolutionCheck | null>(null);
-  const [sent, setSent] = useState<SentTx[]>([]);
-  const [ghTick, setGhTick] = useState(0);
-  const [settleTick, setSettleTick] = useState(0);
-  const settling = useRef(false);
-  const settleAttempts = useRef(0);
-  const dueRef = useRef<string | null>(seedRoom?.dueOn ?? null);
-
   const addSent = useCallback((label: string, signature: string | null) => {
-    if (signature) setSent((prev) => [...prev, { label, signature }]);
+    if (signature) setSent((prev) => (prev.some((s) => s.signature === signature) ? prev : [...prev, { label, signature }]));
   }, []);
 
-  // Live rooms: read the milestone from GitHub in the browser on arrival.
+  // Simulated wallet (seed rooms and fake mode). A live market uses the burner panel instead.
   useEffect(() => {
-    if (seedRoom || !ref) return;
-    const controller = new AbortController();
-    const now = Date.now();
-    fetchMilestone(ref, controller.signal)
-      .then((live) => {
-        const r = roomFromLive(ref, live, now);
-        dueRef.current = r.dueOn;
-        setRoom(r);
-        setAsOf(now);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setLoadError(hintOf(e));
-      });
-    return () => controller.abort();
-  }, [seedRoom, ref]);
-
-  // Wallet: the simulated label for seed rooms and fake mode, the burner for a live market.
-  const fund = useCallback(async () => {
-    try {
-      const w = await adapter.fundWallet({ roomId });
-      setFunded(w);
-      setWallet({ address: w.address, balance: w.balance, simulated: w.simulated, yes: 0, no: 0 });
-    } catch (e) {
-      setNote(`The wallet was not funded: ${hintOf(e)}`);
-    }
-  }, [roomId]);
-
-  useEffect(() => {
-    if (onChain && !marketAddress) return;
-    void fund();
-  }, [onChain, marketAddress, fund]);
-
-  // One read of the market account and this burner's balances.
-  const refreshMarket = useCallback(async () => {
-    if (!hasMarket) return;
-    try {
-      const m = await adapter.readMarket({ roomId, marketAddress });
-      const now = Date.now();
-      if (!m) {
-        setMismatch("No pm-AMM market exists at the address in this link on devnet.");
-        return;
-      }
-      const due = dueRef.current;
-      if (m.mint !== MUSDC_MINT) {
-        setMismatch("This link points at a different market: its collateral is not devnet mUSDC.");
-      } else if (due && m.endTs > Math.floor(Date.parse(due) / 1000)) {
-        setMismatch("This link points at a different market: it ends after this milestone's due date.");
-      } else {
-        setMismatch(null);
-      }
-      setMarket(m);
-      setMarketError(null);
-      setAsOf(now);
-      setPricePoints((prev) => {
-        const last = prev[prev.length - 1];
-        if (last && last.price === m.price && now - last.t < 60_000) return prev;
-        return [...prev, { t: now, price: m.price }].slice(-200);
-      });
-    } catch (e) {
-      setMarketError(`Devnet read failed: ${hintOf(e)} The room tries again in ${MARKET_POLL_MS / 1000} seconds.`);
-    }
-  }, [hasMarket, roomId, marketAddress]);
-
-  // Poll the market every 5 seconds while the tab is visible. Cleared on hidden and on unmount.
-  useEffect(() => {
-    if (!hasMarket) return;
-    let id: number | null = null;
-    const stop = () => {
-      if (id !== null) {
-        window.clearInterval(id);
-        id = null;
-      }
-    };
-    const start = () => {
-      if (id !== null) return;
-      void refreshMarket();
-      id = window.setInterval(() => void refreshMarket(), MARKET_POLL_MS);
-    };
-    const onVisibility = () => (document.visibilityState === "visible" ? start() : stop());
-    onVisibility();
-    document.addEventListener("visibilitychange", onVisibility);
+    if (onChain) return;
+    let alive = true;
+    adapter
+      .fundWallet({ roomId })
+      .then((w) => alive && setWallet({ address: w.address, balance: w.balance, simulated: w.simulated, yes: 0, no: 0 }))
+      .catch((e: unknown) => alive && setNote(`The wallet was not funded: ${hintOf(e)}`));
     return () => {
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
+      alive = false;
     };
-  }, [hasMarket, refreshMarket]);
+  }, [onChain, roomId]);
 
-  const marketLoaded = market !== null;
+  // A room link without ?m=: offer the last market this browser opened for it (never a redirect).
+  useEffect(() => {
+    if (onChain && !marketAddress) setRemembered(recallMarket(roomId));
+  }, [onChain, marketAddress, roomId]);
+
   const marketResolved = market?.resolved ?? false;
   const marketEnd = market?.endTs ?? null;
-  const marketAuthority = market?.authority ?? null;
-  const deadlineIso = room ? (hasMarket ? ruleDeadlineIso(room.dueOn, marketEnd) : room.dueOn) : null;
 
-  // After a reload: the milestone may already be closed on GitHub while the chain is not
-  // settled yet. The GitHub read on arrival already says so; no extra request needed.
+  // Settlement: only the creator's burner (the market authority, compared with this browser's
+  // burner address read on its own, not with the funding result) sends it, only once the
+  // pm-AMM allows it, and never twice at once. resolveMarket reads the chain first.
   useEffect(() => {
-    if (!hasMarket || !room || !marketLoaded || marketResolved || githubClose || !deadlineIso) return;
-    const outcome = outcomeFor(room.closedAt ? "closed" : "open", room.closedAt, deadlineIso, Date.now());
-    if (outcome) {
-      setGithubClose({
-        outcome,
-        closedAt: room.closedAt,
-        detail: room.closedAt ? `Milestone closed on GitHub ${fmtTime(room.closedAt)}.` : "The deadline passed with the milestone still open.",
-      });
-    }
-  }, [hasMarket, room, marketLoaded, marketResolved, githubClose, deadlineIso]);
-
-  // GitHub poll for a live market: every 60 s, every 10 s in the last 2 minutes before the end.
-  useEffect(() => {
-    if (!hasMarket || !marketLoaded || marketResolved || githubClose || !deadlineIso || !ref) return;
-    const delay = githubPollMs(Date.now(), Date.parse(deadlineIso), GITHUB_POLL_MS, GITHUB_FINAL_POLL_MS, GITHUB_FINAL_WINDOW_MS);
-    const id = window.setTimeout(() => {
-      if (document.visibilityState !== "visible") {
-        setGhTick((t) => t + 1);
-        return;
-      }
-      adapter
-        .checkResolution({ roomId, dueOn: deadlineIso, nowMs: Date.now() })
-        .then((r) => {
-          if (r.outcome) setGithubClose(r);
-          else setNote(r.detail);
-        })
-        .catch((e: unknown) => setNote(hintOf(e)))
-        .finally(() => setGhTick((t) => t + 1));
-    }, delay);
-    return () => window.clearTimeout(id);
-  }, [hasMarket, marketLoaded, marketResolved, githubClose, deadlineIso, ref, roomId, ghTick]);
-
-  // Settlement: only the creator's burner (the market authority) sends it, and only once the
-  // pm-AMM allows it. Every attempt reads the chain first (inside resolveMarket).
-  useEffect(() => {
-    const closeOutcome: Side | null = githubClose ? githubClose.outcome : null;
-    if (!hasMarket || marketResolved || !githubClose || !closeOutcome || marketEnd === null || !funded || marketAuthority !== funded.address) return;
+    const outcome: Side | null = githubClose?.outcome ?? null;
+    if (!hasMarket || !marketAddress || marketResolved || !outcome || !githubClose || marketEnd === null || !isCreator) return;
     const waitMs = SETTLE_ONLY_AFTER_END ? marketEnd * 1000 - Date.now() : 0;
     if (waitMs > 0) {
       const id = window.setTimeout(() => setSettleTick((t) => t + 1), Math.min(waitMs + 1_500, MAX_TIMER_MS));
       return () => window.clearTimeout(id);
     }
-    if (settling.current || settleAttempts.current >= MAX_SETTLE_ATTEMPTS) return;
-    settling.current = true;
-    settleAttempts.current += 1;
-    const outcome: Side = closeOutcome;
-    adapter
-      .resolveMarket({ roomId, outcome, closedAt: githubClose.closedAt, marketAddress })
-      .then((res) => {
+    if (settleAttempts.current >= MAX_SETTLE_ATTEMPTS) return;
+    void runOnce(`settle:${marketAddress}`, async () => {
+      settleAttempts.current += 1;
+      try {
+        const res = await adapter.resolveMarket({ roomId, outcome, closedAt: githubClose.closedAt, marketAddress });
         addSent(`Settled ${outcome}`, res.signature);
+        setSettleError(null);
         setNote(`${githubClose.detail} The room settled the market ${outcome} by itself. Nobody pressed a button.`);
-      })
-      .catch((e: unknown) => {
-        setNote(`Settlement did not go through: ${hintOf(e)}`);
+      } catch (e) {
+        setSettleError(hintOf(e));
+        setSettleFailures((n) => n + 1);
         if (settleAttempts.current < MAX_SETTLE_ATTEMPTS) window.setTimeout(() => setSettleTick((t) => t + 1), MARKET_POLL_MS);
-      })
-      .finally(() => {
-        settling.current = false;
-        void refreshMarket();
-      });
-  }, [hasMarket, marketResolved, githubClose, marketEnd, marketAuthority, funded, roomId, marketAddress, settleTick, addSent, refreshMarket]);
+      } finally {
+        await refreshMarket();
+      }
+    });
+  }, [hasMarket, marketAddress, marketResolved, githubClose, marketEnd, isCreator, roomId, settleTick, addSent, refreshMarket]);
+
+  /** Not a settle button: re-reads the market and lets the automatic settlement try again. It never picks an outcome. */
+  async function retrySettlement() {
+    await refreshMarket();
+    settleAttempts.current = 0;
+    setSettleFailures(0);
+    setSettleError(null);
+    setSettleTick((t) => t + 1);
+  }
 
   const end = asOf + localTrades.length * 60_000;
 
@@ -260,65 +155,40 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
     if (!hasMarket) return snapshot(viewRoom, end, localTrades);
     const base = snapshot(viewRoom, end, []);
     if (!market) return base;
-    // Model line from the burndown; team line from the prices this tab has polled from devnet.
+    // Model line from the burndown; team line from the market's devnet history.
     const series: SeriesPoint[] = [
       ...base.series.map((p) => ({ ...p, market: null })),
-      ...pricePoints.map((p) => ({ t: p.t, model: modelAt(viewRoom, p.t).probability, market: p.price })),
+      ...data.teamSeries.map((p) => ({ t: p.t, model: modelAt(viewRoom, p.t).probability, market: p.price })),
     ].sort((a, b) => a.t - b.t);
     const model = modelAt(viewRoom, end).probability;
     return { ...divergence(model, market.price), series };
-  }, [viewRoom, hasMarket, end, localTrades, market, pricePoints]);
+  }, [viewRoom, hasMarket, end, localTrades, market, data.teamSeries]);
 
   // Applies an outcome the room has observed, for simulated markets. Only ever called from a
   // resolution check, never from a button: nobody presses settle.
-  const resolveWith = useCallback(async (roomIdToResolve: string, outcome: Side, closedAt: string | null, detail: string) => {
-    try {
-      const res = await adapter.resolveMarket({ roomId: roomIdToResolve, outcome, closedAt });
-      setRoom((prev) =>
-        prev && prev.id === roomIdToResolve ? { ...prev, status: outcome === "YES" ? "resolved-yes" : "resolved-no", closedAt } : prev
-      );
-      setClosePending(null);
-      setNote(`${detail} The room resolved ${outcome} by itself${res.signature ? "" : " (simulated, no transaction)"}.`);
-    } catch (e) {
-      setNote(`The room could not resolve: ${hintOf(e)}`);
-    }
-  }, []);
+  const resolveWith = useCallback(
+    async (roomIdToResolve: string, outcome: Side, closedAt: string | null, detail: string) => {
+      try {
+        const res = await adapter.resolveMarket({ roomId: roomIdToResolve, outcome, closedAt });
+        setRoom((prev) =>
+          prev && prev.id === roomIdToResolve ? { ...prev, status: outcome === "YES" ? "resolved-yes" : "resolved-no", closedAt } : prev
+        );
+        setClosePending(null);
+        setNote(`${detail} The room resolved ${outcome} by itself${res.signature ? "" : " (simulated, no transaction)"}.`);
+      } catch (e) {
+        setNote(`The room could not resolve: ${hintOf(e)}`);
+      }
+    },
+    [setRoom]
+  );
 
-  // Live rooms with a simulated market (fake mode): one GitHub read.
-  const checkGithub = useCallback(async () => {
-    if (!room || room.source !== "github" || !ref || checking.current) return;
-    checking.current = true;
-    try {
-      const r = await checkGithubResolution(ref, room.dueOn, Date.now());
-      if (r.outcome) await resolveWith(room.id, r.outcome, r.closedAt, r.detail);
-      else setNote(r.detail);
-    } catch (e) {
-      setNote(hintOf(e));
-    } finally {
-      checking.current = false;
-    }
-  }, [room, ref, resolveWith]);
-
-  // "Check GitHub now" on a live devnet market: records the close; the settle effect does the rest.
-  const checkGithubForMarket = useCallback(async () => {
-    if (!deadlineIso) return;
-    try {
-      const r = await adapter.checkResolution({ roomId, dueOn: deadlineIso, nowMs: Date.now() });
-      if (r.outcome) setGithubClose(r);
-      else setNote(r.detail);
-    } catch (e) {
-      setNote(hintOf(e));
-    }
-  }, [roomId, deadlineIso]);
-
-  // Live rooms in fake mode: poll GitHub once a minute while the tab is visible and the room trades.
+  // Live room on a simulated market (fake mode): the GitHub poll in useRoomData found the outcome.
+  const roomStatus = room?.status ?? null;
+  const roomSource = room?.source ?? null;
   useEffect(() => {
-    if (onChain || !room || room.source !== "github" || room.status !== "trading") return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") void checkGithub();
-    }, GITHUB_POLL_MS);
-    return () => window.clearInterval(id);
-  }, [onChain, room, checkGithub]);
+    if (onChain || roomSource !== "github" || roomStatus !== "trading" || !githubClose?.outcome) return;
+    void resolveWith(roomId, githubClose.outcome, githubClose.closedAt, githubClose.detail);
+  }, [onChain, roomSource, roomStatus, githubClose, roomId, resolveWith]);
 
   // Seed rooms: ask the adapter every 3 seconds whether the milestone closed. The
   // simulated close button only records a close time; this poll is what settles the room.
@@ -339,27 +209,36 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
     return () => window.clearInterval(id);
   }, [room, end, resolveWith]);
 
-  if (loadError) {
-    return <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent">{loadError}</p>;
+  if (data.loadError) {
+    return (
+      <ErrorState title="GitHub read failed" message={data.loadError} onRetry={data.retryLoad}>
+        <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+          Open the simulated example room instead
+        </Link>
+      </ErrorState>
+    );
   }
   if (!room || !viewRoom || !snap) {
-    return <p className="max-w-[68ch] rounded-md border border-line p-4">Reading the milestone and its issues from GitHub...</p>;
+    return <RoomSkeleton label="Reading the milestone and its issues from GitHub..." />;
   }
 
   const label = marketLabel(adapter.mode, room.source);
   const noMarket = onChain && !marketAddress;
   const outcome = outcomeOf(viewRoom);
-  const trading = outcome === null && !noMarket && !mismatch && (!hasMarket || (marketLoaded && Date.now() / 1000 < (marketEnd ?? 0)));
+  const marketLoaded = market !== null;
+  const trading = outcome === null && !noMarket && !data.mismatch && (!hasMarket || (marketLoaded && Date.now() / 1000 < (marketEnd ?? 0)));
   const shownWallet: Wallet | null = hasMarket
-    ? funded
-      ? { address: funded.address, balance: market?.usdc ?? funded.balance, yes: market?.yes ?? 0, no: market?.no ?? 0, simulated: false }
+    ? market && data.walletAddress
+      ? { address: data.walletAddress, balance: market.usdc, yes: market.yes, no: market.no, simulated: false }
       : null
     : wallet;
   const amt = Number(amount);
   const nextAt = end + 60_000;
   const msLeft = hasMarket && marketEnd !== null ? marketEnd * 1000 - Date.now() : Date.parse(room.dueOn) - nextAt;
   const validAmount = Number.isFinite(amt) && amt > 0 && amt <= MAX_TRADE && !!shownWallet && amt <= shownWallet.balance;
-  const quote = (side: Side) => quoteSwap({ price: snap.market, liquidity: room.liquidity, msLeft, side, amount: validAmount ? amt : 0 });
+  // Live markets: the 2% fee comes off the amount before it reaches the curve.
+  const curveAmount = validAmount ? (hasMarket ? amt * (1 - SWAP_FEE_SHARE) : amt) : 0;
+  const quote = (side: Side) => quoteSwap({ price: snap.market, liquidity: room.liquidity, msLeft, side, amount: curveAmount });
   const winning = hasMarket
     ? market?.resolved
       ? winningShares(market.outcome, market)
@@ -370,62 +249,103 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
         : shownWallet.no
       : 0;
   const allTrades = [...room.trades, ...localTrades].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const demoMarket = hasMarket && marketEnd !== null && marketEnd < Math.floor(Date.parse(room.dueOn) / 1000);
-  const isCreator = !!funded && !!marketAuthority && funded.address === marketAuthority;
+  const walletReady = !hasMarket || canSubmit(burner.state);
+  const submitOff = !trading || !validAmount || busy || !walletReady || pendingTrade !== null;
 
-  async function trade(side: Side) {
-    if (!room || !snap || !shownWallet || !validAmount) return;
+  /** Seed rooms and fake mode: one click, simulated. Live markets: an inline confirmation first. */
+  function requestTrade(side: Side) {
+    if (submitOff) return;
+    if (hasMarket) setPendingTrade({ side, amount: amt });
+    else void tradeSimulated(side, amt);
+  }
+
+  async function tradeSimulated(side: Side, value: number) {
+    if (!room || !snap || !shownWallet) return;
     setBusy(true);
     try {
-      const res = await adapter.executeSwap({
-        roomId: room.id,
-        side,
-        amount: amt,
-        price: snap.market,
-        liquidity: room.liquidity,
-        msLeft,
-        marketAddress,
+      const res = await adapter.executeSwap({ roomId: room.id, side, amount: value, price: snap.market, liquidity: room.liquidity, msLeft });
+      setLocalTrades((prev) => [...prev, { at: new Date(nextAt).toISOString(), trader: "you", side, amount: value }]);
+      setWallet({
+        ...shownWallet,
+        balance: shownWallet.balance - value,
+        yes: shownWallet.yes + (side === "YES" ? res.shares : 0),
+        no: shownWallet.no + (side === "NO" ? res.shares : 0),
       });
-      if (hasMarket) {
-        addSent(`Bought ${side} for ${amt} mUSDC`, res.signature);
-        await refreshMarket();
-      } else {
-        setLocalTrades((prev) => [...prev, { at: new Date(nextAt).toISOString(), trader: "you", side, amount: amt }]);
-        setWallet({
-          ...shownWallet,
-          balance: shownWallet.balance - amt,
-          yes: shownWallet.yes + (side === "YES" ? res.shares : 0),
-          no: shownWallet.no + (side === "NO" ? res.shares : 0),
-        });
-      }
-      setNote(`Bought ${res.shares.toFixed(1)} ${side} for ${amt} mUSDC. Price moved ${pct(res.priceBefore)} to ${pct(res.priceAfter)}.`);
+      setNote(`Bought ${res.shares.toFixed(1)} ${side} for ${value} mUSDC. Price moved ${pct(res.priceBefore)} to ${pct(res.priceAfter)}.`);
     } catch (e) {
       setNote(`The trade did not go through: ${hintOf(e)}`);
-      // A trade whose status is unknown is checked on chain before anything else is sent.
-      if (hasMarket) await refreshMarket();
     } finally {
       setBusy(false);
     }
   }
 
+  async function confirmTrade() {
+    const pick = pendingTrade;
+    if (!room || !snap || !pick || !marketAddress) return;
+    setPendingTrade(null);
+    await runOnce(`swap:${marketAddress}`, async () => {
+      setBusy(true);
+      burner.begin();
+      try {
+        const res = await adapter.executeSwap({
+          roomId: room.id,
+          side: pick.side,
+          amount: pick.amount,
+          price: snap.market,
+          liquidity: room.liquidity,
+          msLeft,
+          marketAddress,
+        });
+        await Promise.all([refreshMarket(), refreshHistory()]);
+        burner.confirmed(res.signature);
+        setNote(`Bought ${res.shares.toFixed(1)} ${pick.side} for ${pick.amount} mUSDC. Price moved ${pct(res.priceBefore)} to ${pct(res.priceAfter)}.`);
+      } catch (e) {
+        // Status unknown: re-read the market and its history before the buttons come back.
+        const [reread] = await Promise.all([refreshMarket(), refreshHistory()]);
+        burner.failed(`The trade did not go through: ${hintOf(e)}`, reread);
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
+
+  function cancelTrade() {
+    setPendingTrade(null);
+    burner.rejected();
+  }
+
   async function claim() {
     if (!room || !shownWallet || winning <= 0) return;
-    setBusy(true);
-    try {
-      const res = await adapter.claimWinnings({ roomId: room.id, shares: winning, marketAddress });
-      if (hasMarket) {
+    if (!hasMarket) {
+      setBusy(true);
+      try {
+        const res = await adapter.claimWinnings({ roomId: room.id, shares: winning });
+        setWallet({ ...shownWallet, balance: shownWallet.balance + res.payout, yes: 0, no: 0 });
+        setNote(`Claimed ${res.payout.toFixed(1)} mUSDC (simulated, no transaction).`);
+      } catch (e) {
+        setNote(`The claim did not go through: ${hintOf(e)}`);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!marketAddress) return;
+    await runOnce(`claim:${marketAddress}`, async () => {
+      setBusy(true);
+      burner.begin();
+      try {
+        const res = await adapter.claimWinnings({ roomId: room.id, shares: winning, marketAddress });
         addSent(`Claimed ${res.payout.toFixed(1)} mUSDC`, res.signature);
         await refreshMarket();
-      } else {
-        setWallet({ ...shownWallet, balance: shownWallet.balance + res.payout, yes: 0, no: 0 });
+        burner.confirmed(res.signature);
+        setNote(`Claimed ${res.payout.toFixed(1)} mUSDC.`);
+      } catch (e) {
+        const reread = await refreshMarket();
+        burner.failed(`The claim did not go through: ${hintOf(e)}`, reread);
+      } finally {
+        setBusy(false);
       }
-      setNote(`Claimed ${res.payout.toFixed(1)} mUSDC${res.signature ? "" : " (simulated, no transaction)"}.`);
-    } catch (e) {
-      setNote(`The claim did not go through: ${hintOf(e)}`);
-      if (hasMarket) await refreshMarket();
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   function simulateCloseTwoIssues() {
@@ -435,7 +355,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
     const closed = room.openIssues.slice(0, 2).map((i) => `#${i.number}`);
     const before = modelAt(room, end).probability;
     const after = modelAt(next, end).probability;
-    setRoom(next);
+    setRoom(() => next);
     setNote(`Simulated: ${closed.join(" and ")} closed at ${fmtTime(at)}. The burndown model moved ${pct(before)} to ${pct(after)}.`);
   }
 
@@ -457,6 +377,11 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
     }
   }
 
+  function forgetMarket() {
+    clearRoomMemory(roomId);
+    setRemembered(null);
+  }
+
   const summary = `${room.milestoneTitle}: burndown model ${pct(snap.model)}, team price ${pct(snap.market)}, gap ${points(snap.gap)} points. ${snap.headline}`;
   const ruleEnd = hasMarket && marketEnd !== null && demoMarket ? fmtTime(marketEnd * 1000) : fmtDay(room.dueOn);
   const badgeText = outcome
@@ -468,6 +393,10 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
           ? `trading until ${fmtTime(marketEnd * 1000)}`
           : "market ended, settling"
         : `trading until ${fmtDay(room.dueOn)}`;
+  const pollWords = `This tab checks GitHub every ${GITHUB_POLL_MS / 1000} seconds${
+    isCreator && demoMarket ? `, every ${GITHUB_DEMO_CREATOR_POLL_MS / 1000} seconds on this short demo market` : ""
+  }${isCreator ? `, and every ${GITHUB_FINAL_POLL_MS / 1000} seconds in the last two minutes` : ""}, while it is visible.`;
+  const settleStuck = hasMarket && !marketResolved && settleFailures >= MAX_SETTLE_ATTEMPTS;
 
   return (
     <div className="space-y-6">
@@ -489,13 +418,18 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
         </p>
       )}
       {noMarket && (
-        <p className="max-w-[68ch] rounded-md border border-line p-3 text-sm leading-relaxed">
-          {label}. No market is open for this room link yet.{" "}
-          <Link href="/forecast" className="underline underline-offset-4">
-            Open one from the workspace
-          </Link>{" "}
-          by pasting this milestone, then share the link it gives you.
-        </p>
+        <EmptyState message={`${label}. No market is open for this room link yet. Open one from the workspace by pasting this milestone, then share the link it gives you.`} ctaLabel="Open one from the workspace" ctaHref="/forecast">
+          {remembered && (
+            <>
+              <Link href={`/forecast/${roomId}?m=${remembered}`} className="underline underline-offset-4">
+                Last market opened from this browser
+              </Link>
+              <Button size="sm" variant="ghost" onClick={forgetMarket}>
+                Forget it
+              </Button>
+            </>
+          )}
+        </EmptyState>
       )}
       {hasMarket && marketAddress && (
         <div className="max-w-[68ch] space-y-1 rounded-md border border-line p-3 text-sm leading-relaxed">
@@ -504,7 +438,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
             <a className="underline underline-offset-4" href={explorerUrl("address", marketAddress)} target="_blank" rel="noreferrer">
               {marketAddress}
             </a>
-            {marketEnd !== null ? `, ends ${fmtTime(marketEnd * 1000)}.` : "."} Prices and balances are read from devnet every{" "}
+            {marketEnd !== null ? `, ends ${fmtTime(marketEnd * 1000)}.` : "."} Prices, balances and trades are read from devnet every{" "}
             {MARKET_POLL_MS / 1000} seconds while this tab is visible.
           </p>
           {demoMarket && marketEnd !== null && (
@@ -513,18 +447,22 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
               milestone closed on GitHub before {fmtTime(marketEnd * 1000)}.
             </p>
           )}
-          {!marketLoaded && !marketError && !mismatch && <p>Reading the market account from devnet...</p>}
+          {!marketLoaded && !data.marketError && !data.mismatch && <p role="status">Reading the market account from devnet...</p>}
         </div>
       )}
-      {mismatch && (
-        <p className="max-w-[68ch] rounded-md bg-bad p-3 text-sm text-on-accent" role="alert">
-          {mismatch}
-        </p>
+      {data.mismatch && (
+        <ErrorState title="Wrong market for this room" message={data.mismatch} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
+          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
       )}
-      {marketError && (
-        <p className="max-w-[68ch] rounded-md bg-warn p-3 text-sm text-on-accent" role="status">
-          {marketError}
-        </p>
+      {data.marketError && (
+        <ErrorState title="Devnet market read failed" message={data.marketError} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
+          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
       )}
 
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
@@ -541,10 +479,18 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
           </div>
           <DivergenceChart
             series={snap.series}
-            drawKey={`${room.id}-${localTrades.length}-${room.closures.length}-${viewRoom.status}-${sent.length}`}
+            drawKey={`${room.id}-${localTrades.length}-${room.closures.length}-${viewRoom.status}-${data.fills.length}`}
             title={`${room.milestoneTitle} divergence chart`}
             summary={summary}
           />
+          {hasMarket && (
+            <p className="text-sm">Team line: the opening price, each trade&apos;s average fill price, and the current market price, read from devnet.</p>
+          )}
+          {data.historyError && (
+            <p className="rounded-md bg-warn p-3 text-sm text-on-accent" role="status">
+              {data.historyError}
+            </p>
+          )}
           <p className={snap.alarm ? "rounded-md bg-bad p-3 text-on-accent" : "rounded-md bg-ok p-3 text-on-accent"} role="status">
             {snap.alarm ? `Divergence alarm, ${points(snap.gap)} points: ` : ""}
             {snap.headline}
@@ -557,34 +503,47 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
               <CardTitle>Take a side</CardTitle>
               <CardDescription className="break-all">
                 {shownWallet
-                  ? `Wallet ${shownWallet.address}${shownWallet.simulated ? " (simulated)" : " (burner, key kept in this browser)"} holds ${shownWallet.balance.toFixed(1)} mUSDC, ${shownWallet.yes.toFixed(1)} YES, ${shownWallet.no.toFixed(1)} NO.`
+                  ? hasMarket
+                    ? `Burner ${shortAddress(shownWallet.address)} holds ${shownWallet.balance.toFixed(1)} mUSDC, ${shownWallet.yes.toFixed(1)} YES, ${shownWallet.no.toFixed(1)} NO on this market.`
+                    : `Wallet ${shownWallet.address}${shownWallet.simulated ? " (simulated)" : ""} holds ${shownWallet.balance.toFixed(1)} mUSDC, ${shownWallet.yes.toFixed(1)} YES, ${shownWallet.no.toFixed(1)} NO.`
                   : noMarket
                     ? "Trading opens once a market exists for this room."
-                    : "Funding a wallet with play mUSDC..."}
+                    : hasMarket
+                      ? "Reading this browser's burner balances from devnet..."
+                      : "Funding a wallet with play mUSDC..."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <label htmlFor="trade-amount" className="text-sm font-semibold">
                 Amount in mUSDC (max {MAX_TRADE} per trade)
               </label>
-              <Input id="trade-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!trading} />
+              <Input id="trade-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!trading || burner.state === "tx-pending"} />
               <div className="grid grid-cols-2 gap-2">
-                <Button variant="ink" disabled={!trading || !validAmount || busy} onClick={() => void trade("YES")}>
+                <Button variant="ink" disabled={submitOff} onClick={() => requestTrade("YES")}>
                   Buy YES
                 </Button>
-                <Button variant="onCard" disabled={!trading || !validAmount || busy} onClick={() => void trade("NO")}>
+                <Button variant="onCard" disabled={submitOff} onClick={() => requestTrade("NO")}>
                   Buy NO
                 </Button>
               </div>
+              {pendingTrade && (
+                <ConfirmStep
+                  what={`Buy ${pendingTrade.side} for ${pendingTrade.amount} mUSDC (2% fee included)`}
+                  address={data.walletAddress}
+                  onConfirm={() => void confirmTrade()}
+                  onCancel={cancelTrade}
+                  disabled={burner.state === "tx-pending"}
+                />
+              )}
               {trading && validAmount && (
                 <p className="text-sm text-deep">
-                  {hasMarket ? "Estimate from the local pm-AMM curve: " : ""}
+                  {hasMarket ? "Estimate from the local pm-AMM curve after the 2% fee, using this room's local liquidity (not the chain's depth): " : ""}
                   YES: {quote("YES").shares.toFixed(1)} shares, price to {pct(quote("YES").priceAfter)}. NO: {quote("NO").shares.toFixed(1)} shares,
                   price to {pct(quote("NO").priceAfter)}.
                 </p>
               )}
               {trading && !validAmount && <p className="text-sm text-deep">Enter between 1 and {MAX_TRADE} mUSDC, within your balance.</p>}
-              {hasMarket && funded && !funded.simulated && <WalletNote wallet={{ ...funded, balance: shownWallet?.balance ?? funded.balance }} onCheck={() => void fund().then(refreshMarket)} />}
+              {hasMarket && <WalletPanel burner={burner} balanceOverride={market?.usdc ?? null} />}
             </CardContent>
           </Card>
 
@@ -597,33 +556,44 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              {trading && room.source === "github" && !hasMarket && (
+              {room.source === "github" && outcome === null && !githubClose && (!hasMarket || marketLoaded) && (
                 <div className="space-y-2">
-                  <Button size="sm" variant="onCard" onClick={() => void checkGithub()}>
-                    Check GitHub now
-                  </Button>
-                  <p className="text-sm text-deep">This tab also checks GitHub once a minute while it is visible.</p>
-                </div>
-              )}
-              {hasMarket && marketLoaded && !marketResolved && !githubClose && (
-                <div className="space-y-2">
-                  <Button size="sm" variant="onCard" onClick={() => void checkGithubForMarket()}>
+                  <Button size="sm" variant="onCard" onClick={() => void data.checkGithubNow()}>
                     Check GitHub now
                   </Button>
                   <p className="text-sm text-deep">
-                    This tab checks GitHub once a minute, every {GITHUB_FINAL_POLL_MS / 1000} seconds in the last two minutes, and settles
-                    the market by itself. There is no settle button.
+                    {pollWords} A check also re-reads the issues when GitHub&apos;s counts change.
+                    {hasMarket && " The room settles the market by itself. There is no settle button."}
                   </p>
                 </div>
               )}
-              {hasMarket && !marketResolved && githubClose?.outcome && (
+              {data.issuesNote && (
+                <p className="rounded-md bg-primary p-3 text-sm text-on-accent" role="status">
+                  {data.issuesNote}
+                </p>
+              )}
+              {data.ghNote && outcome === null && !githubClose && <p className="text-sm text-deep">{data.ghNote}</p>}
+              {hasMarket && !marketResolved && githubClose?.outcome && !settleStuck && (
                 <p className="rounded-md bg-warn p-3 text-sm text-on-accent" role="status">
                   {githubClose.outcome === "YES" ? "Milestone closed on GitHub." : githubClose.detail}
                   {marketEnd !== null && SETTLE_ONLY_AFTER_END && Date.now() / 1000 < marketEnd
                     ? ` The pm-AMM allows settlement from ${fmtTime(marketEnd * 1000)}; the room settles ${githubClose.outcome} then.`
                     : ` Settling ${githubClose.outcome} on devnet...`}
                   {!isCreator && " The browser that opened the market sends the settlement; this tab reads the chain."}
+                  {settleError && ` Last attempt: ${settleError}`}
                 </p>
+              )}
+              {settleStuck && (
+                <ErrorState
+                  title="Automatic settlement stopped after two attempts"
+                  message={`${settleError ?? "The settlement did not go through."} Retrying re-reads the market and lets the room try again with the outcome GitHub reported. It does not choose an outcome.`}
+                  retryLabel="Re-read the market and retry"
+                  onRetry={() => void retrySettlement()}
+                >
+                  <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+                    Open the simulated example room instead
+                  </Link>
+                </ErrorState>
               )}
               {trading && room.source === "seed" && (
                 <div className="space-y-2">
@@ -653,7 +623,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                 </p>
               )}
               {winning > 0 && (
-                <Button variant="ink" disabled={busy} onClick={() => void claim()}>
+                <Button variant="ink" disabled={busy || !walletReady} onClick={() => void claim()}>
                   Claim {winning.toFixed(1)} mUSDC
                 </Button>
               )}
@@ -693,18 +663,35 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
             <CardHeader>
               <CardTitle>Transactions</CardTitle>
               <CardDescription>
-                {sent.length === 0
-                  ? "Nothing sent from this tab yet. Every trade in the market is on its explorer page."
-                  : `${sent.length} devnet transactions sent from this tab.`}
+                {data.fills.length === 0
+                  ? "No trades on this market yet. Every browser reads the same list from devnet."
+                  : `${data.fills.length} trades read from the market's devnet history, the same in every browser.`}
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {data.fills.length === 0 && sent.length === 0 && (
+                <EmptyState
+                  tone="card"
+                  message="Nobody has traded yet. Send the team the room link."
+                  ctaLabel={copied ? "Link copied" : "Copy the room link"}
+                  onCta={() => void copyLink()}
+                />
+              )}
               <ul className="space-y-2 text-sm">
+                {[...data.fills].reverse().map((f) => (
+                  <li key={f.signature} className="break-all">
+                    {shortAddress(f.trader)} bought {f.side} for {f.gross.toFixed(2)} mUSDC at {pct(f.side === "YES" ? f.price : 1 - f.price)}
+                    {f.t !== null ? `, ${fmtTime(f.t)}` : ""}:{" "}
+                    <a className="underline underline-offset-2" href={explorerUrl("tx", f.signature)} target="_blank" rel="noreferrer">
+                      {f.signature.slice(0, 10)}...
+                    </a>
+                  </li>
+                ))}
                 {sent.map((s) => (
                   <li key={s.signature} className="break-all">
                     {s.label}:{" "}
                     <a className="underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noreferrer">
-                      {s.signature.slice(0, 12)}...
+                      {s.signature.slice(0, 10)}...
                     </a>
                   </li>
                 ))}
@@ -719,7 +706,15 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                 {allTrades.length === 0 ? "No trades yet. Share the room link with the team." : `${allTrades.length} trades through the pm-AMM curve.`}
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {allTrades.length === 0 && (
+                <EmptyState
+                  tone="card"
+                  message="Nobody has traded yet. Send the team the room link."
+                  ctaLabel={copied ? "Link copied" : "Copy the room link"}
+                  onCta={() => void copyLink()}
+                />
+              )}
               <ul className="space-y-2 text-sm">
                 {allTrades.slice(0, 8).map((t, i) => (
                   <li key={`${t.at}-${i}`}>
