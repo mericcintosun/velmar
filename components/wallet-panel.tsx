@@ -6,16 +6,15 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AddressChip } from "@/components/address-chip";
 import { Button } from "@/components/ui/button";
 import { getAdapter } from "@/lib/adapter";
 import { FALLBACK_ROOM_HREF } from "@/lib/adapter/real";
-import { SOLANA_FAUCET_URL } from "@/lib/config";
+import { PM_AMM_PROGRAM_ID, SOLANA_FAUCET_URL, explorerUrl } from "@/lib/config";
 import { hintOf } from "@/lib/errors";
 import { shortAddress } from "@/lib/market-history";
 import type { FundedWallet } from "@/lib/types";
 import { TX_REJECTED_COPY, initialStateFor, type WalletState } from "@/lib/wallet-state";
-
-const explorerTx = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
 
 export interface BurnerWallet {
   state: WalletState;
@@ -119,14 +118,14 @@ export function useBurnerWallet(roomId: string | null, enabled: boolean): Burner
 export function WalletNote({ wallet, onCheck }: { wallet: FundedWallet; onCheck: () => void }) {
   return (
     <div className="space-y-2">
-      <p className="break-all">
-        Burner wallet {wallet.address} holds {wallet.balance.toFixed(1)} mUSDC and {(wallet.sol ?? 0).toFixed(3)} devnet SOL. Its key stays in
-        this browser.
+      <p>
+        <AddressChip address={wallet.address} label="Burner wallet" tone="card" /> holds {wallet.balance.toFixed(1)} mUSDC and{" "}
+        {(wallet.sol ?? 0).toFixed(3)} devnet SOL. Its key stays in this browser, unencrypted in localStorage: devnet play money only.
       </p>
       {wallet.needsSol && (
         <p>
           The devnet airdrop was refused. Send a little devnet SOL to the address above from{" "}
-          <a className="underline underline-offset-4" href={SOLANA_FAUCET_URL} target="_blank" rel="noreferrer">
+          <a className="inline-flex min-h-11 items-center underline underline-offset-4" href={SOLANA_FAUCET_URL} target="_blank" rel="noopener noreferrer">
             faucet.solana.com
           </a>
           , then check again.
@@ -191,7 +190,7 @@ export function WalletPanel({ burner, balanceOverride }: { burner: BurnerWallet;
             {lastSignature && (
               <>
                 {" "}
-                <a className="underline underline-offset-4" href={explorerTx(lastSignature)} target="_blank" rel="noreferrer">
+                <a className="inline-flex min-h-11 items-center underline underline-offset-4" href={explorerUrl("tx", lastSignature)} target="_blank" rel="noopener noreferrer">
                   See it on the explorer
                 </a>
                 .
@@ -215,7 +214,7 @@ export function WalletPanel({ burner, balanceOverride }: { burner: BurnerWallet;
         <>
           <p>{detail ?? "The transaction did not go through."}</p>
           <p>
-            <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+            <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
               Open the simulated example room instead
             </Link>
           </p>
@@ -236,25 +235,36 @@ export function WalletPanel({ burner, balanceOverride }: { burner: BurnerWallet;
   );
 }
 
-/** The in-app confirmation a burner needs (it has no wallet popup). */
+/**
+ * The in-app confirmation a burner needs (it has no wallet popup). One sentence names the action,
+ * the amount, the signer and the destination program, with the program's address beside it.
+ */
 export function ConfirmStep({
   what,
   address,
   onConfirm,
   onCancel,
   disabled,
+  note,
 }: {
   what: string;
   address: string | null;
   onConfirm: () => void;
   onCancel: () => void;
   disabled: boolean;
+  /** One more sentence, for what happens later without asking (automatic settlement). */
+  note?: string;
 }) {
   return (
     <div className="max-w-[68ch] space-y-3 rounded-md bg-primary p-4 text-sm text-on-accent" role="group" aria-label="Confirm the devnet transaction">
       <p className="font-semibold">
-        {what} on Solana devnet{address ? `, signed by burner ${shortAddress(address)}` : ""}.
+        {what}: one transaction to the pm-AMM program on Solana devnet{address ? `, signed by burner ${shortAddress(address)}` : ""}.
       </p>
+      <p>
+        <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program:" tone="card" />
+      </p>
+      <p>No token approval or delegate is requested; only the amount above leaves the burner.</p>
+      {note && <p>{note}</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="ink" onClick={onConfirm} disabled={disabled}>
           Confirm

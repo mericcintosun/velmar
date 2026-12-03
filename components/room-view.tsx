@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AddressChip } from "@/components/address-chip";
 import { DevnetProbe } from "@/components/devnet-probe";
 import { DivergenceChart } from "@/components/divergence-chart";
 import { EmptyState, ErrorState, RoomSkeleton } from "@/components/states";
@@ -19,6 +20,7 @@ import {
   GITHUB_FINAL_POLL_MS,
   GITHUB_POLL_MS,
   MARKET_POLL_MS,
+  PM_AMM_PROGRAM_ID,
   SETTLE_ONLY_AFTER_END,
 } from "@/lib/config";
 import { SEED_NOW } from "@/lib/data";
@@ -26,11 +28,11 @@ import { hintOf } from "@/lib/errors";
 import { milestoneUrlForRoom } from "@/lib/github";
 import { marketLabel, winningShares } from "@/lib/market-core";
 import { SWAP_FEE_SHARE, shortAddress } from "@/lib/market-history";
-import { divergence, fmtDay, fmtTime, modelAt, outcomeOf, pct, points, questionFor, snapshot, type SeriesPoint } from "@/lib/model";
+import { ALARM_GAP, divergence, fmtDay, fmtTime, modelAt, outcomeOf, pct, points, questionFor, snapshot, type SeriesPoint } from "@/lib/model";
 import { MAX_TRADE, quoteSwap } from "@/lib/pm-amm";
 import { explorerUrl } from "@/lib/solana";
 import { clearRoomMemory, recallMarket } from "@/lib/store";
-import type { Room, RoomStatus, Side, Trade } from "@/lib/types";
+import type { ChainQuotes, Room, RoomStatus, Side, Trade } from "@/lib/types";
 import { canSubmit } from "@/lib/wallet-state";
 import { runOnce } from "@/lib/write-guard";
 
@@ -101,6 +103,30 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
 
   const marketResolved = market?.resolved ?? false;
   const marketEnd = market?.endTs ?? null;
+  const marketPrice = market?.price ?? null;
+
+  // Live markets: the trade estimate from the market's own depth, re-read when the amount or the
+  // price changes. Null keeps the local-curve estimate and says so.
+  const [chainQuote, setChainQuote] = useState<ChainQuotes | null>(null);
+  useEffect(() => {
+    const value = Number(amount);
+    if (!hasMarket || !marketAddress || marketResolved || marketPrice === null || !Number.isFinite(value) || value <= 0 || value > MAX_TRADE) {
+      setChainQuote(null);
+      return;
+    }
+    let alive = true;
+    const address: string = marketAddress;
+    const id = window.setTimeout(() => {
+      adapter
+        .quoteChain({ roomId, marketAddress: address, amount: value })
+        .then((q) => alive && setChainQuote(q))
+        .catch(() => alive && setChainQuote(null));
+    }, 400);
+    return () => {
+      alive = false;
+      window.clearTimeout(id);
+    };
+  }, [hasMarket, marketAddress, marketResolved, marketPrice, amount, roomId]);
 
   // Settlement: only the creator's burner (the market authority, compared with this browser's
   // burner address read on its own, not with the funding result) sends it, only once the
@@ -212,7 +238,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
   if (data.loadError) {
     return (
       <ErrorState title="GitHub read failed" message={data.loadError} onRetry={data.retryLoad}>
-        <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+        <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
           Open the simulated example room instead
         </Link>
       </ErrorState>
@@ -239,6 +265,8 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
   // Live markets: the 2% fee comes off the amount before it reaches the curve.
   const curveAmount = validAmount ? (hasMarket ? amt * (1 - SWAP_FEE_SHARE) : amt) : 0;
   const quote = (side: Side) => quoteSwap({ price: snap.market, liquidity: room.liquidity, msLeft, side, amount: curveAmount });
+  const chainYes = hasMarket ? (chainQuote?.YES ?? null) : null;
+  const chainNo = hasMarket ? (chainQuote?.NO ?? null) : null;
   const winning = hasMarket
     ? market?.resolved
       ? winningShares(market.outcome, market)
@@ -403,7 +431,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant={outcome === null ? "default" : outcome === "YES" ? "ok" : "bad"}>{badgeText}</Badge>
         <Badge variant="outline">{room.source === "seed" ? "seed room" : "live from GitHub"}</Badge>
-        <a className="break-all text-sm underline underline-offset-4" href={milestoneUrlForRoom(room)} target="_blank" rel="noreferrer">
+        <a className="inline-flex min-h-11 items-center break-all text-sm underline underline-offset-4" href={milestoneUrlForRoom(room)} target="_blank" rel="noopener noreferrer">
           {room.repo} milestone #{room.milestoneNumber}
         </a>
         <Button size="sm" variant="outline" onClick={() => void copyLink()}>
@@ -421,7 +449,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
         <EmptyState message={`${label}. No market is open for this room link yet. Open one from the workspace by pasting this milestone, then share the link it gives you.`} ctaLabel="Open one from the workspace" ctaHref="/forecast">
           {remembered && (
             <>
-              <Link href={`/forecast/${roomId}?m=${remembered}`} className="underline underline-offset-4">
+              <Link href={`/forecast/${roomId}?m=${remembered}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
                 Last market opened from this browser
               </Link>
               <Button size="sm" variant="ghost" onClick={forgetMarket}>
@@ -433,13 +461,20 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
       )}
       {hasMarket && marketAddress && (
         <div className="max-w-[68ch] space-y-1 rounded-md border border-line p-3 text-sm leading-relaxed">
-          <p className="break-all">
-            {label}. Market{" "}
-            <a className="underline underline-offset-4" href={explorerUrl("address", marketAddress)} target="_blank" rel="noreferrer">
-              {marketAddress}
-            </a>
-            {marketEnd !== null ? `, ends ${fmtTime(marketEnd * 1000)}.` : "."} Prices, balances and trades are read from devnet every{" "}
+          <p>
+            {label}. <AddressChip address={marketAddress} label="Market" />
+            {marketEnd !== null ? ` Ends ${fmtTime(marketEnd * 1000)}.` : ""} Prices, balances and trades are read from devnet every{" "}
             {MARKET_POLL_MS / 1000} seconds while this tab is visible.
+          </p>
+          {market && (
+            <p>
+              <AddressChip address={market.authority} label="Market creator, the only wallet that can settle it:" />{" "}
+              <span className="font-semibold">{isCreator ? "this browser" : "not this browser"}</span>. Anyone can open a market and send its
+              link, so check that the creator is someone on your team.
+            </p>
+          )}
+          <p>
+            <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program:" />
           </p>
           {demoMarket && marketEnd !== null && (
             <p>
@@ -452,14 +487,14 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
       )}
       {data.mismatch && (
         <ErrorState title="Wrong market for this room" message={data.mismatch} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
-          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
             Open the simulated example room instead
           </Link>
         </ErrorState>
       )}
       {data.marketError && (
         <ErrorState title="Devnet market read failed" message={data.marketError} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
-          <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
             Open the simulated example room instead
           </Link>
         </ErrorState>
@@ -482,6 +517,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
             drawKey={`${room.id}-${localTrades.length}-${room.closures.length}-${viewRoom.status}-${data.fills.length}`}
             title={`${room.milestoneTitle} divergence chart`}
             summary={summary}
+            scrub={{ dueOn: room.dueOn, threshold: ALARM_GAP }}
           />
           {hasMarket && (
             <p className="text-sm">Team line: the opening price, each trade&apos;s average fill price, and the current market price, read from devnet.</p>
@@ -537,9 +573,19 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
               )}
               {trading && validAmount && (
                 <p className="text-sm text-deep">
-                  {hasMarket ? "Estimate from the local pm-AMM curve after the 2% fee, using this room's local liquidity (not the chain's depth): " : ""}
-                  YES: {quote("YES").shares.toFixed(1)} shares, price to {pct(quote("YES").priceAfter)}. NO: {quote("NO").shares.toFixed(1)} shares,
-                  price to {pct(quote("NO").priceAfter)}.
+                  {chainYes && chainNo ? (
+                    <>
+                      Estimate from this market&apos;s own reserves on devnet, after the 2% fee: YES: {chainYes.shares.toFixed(1)} shares, price to{" "}
+                      {pct(chainYes.priceAfter)}. NO: {chainNo.shares.toFixed(1)} shares, price to {pct(chainNo.priceAfter)}. The swap refuses to fill
+                      below 95% of this.
+                    </>
+                  ) : (
+                    <>
+                      {hasMarket ? "Estimate from the local pm-AMM curve after the 2% fee, using this room's local liquidity (not the chain's depth): " : ""}
+                      YES: {quote("YES").shares.toFixed(1)} shares, price to {pct(quote("YES").priceAfter)}. NO: {quote("NO").shares.toFixed(1)} shares,
+                      price to {pct(quote("NO").priceAfter)}.
+                    </>
+                  )}
                 </p>
               )}
               {trading && !validAmount && <p className="text-sm text-deep">Enter between 1 and {MAX_TRADE} mUSDC, within your balance.</p>}
@@ -590,7 +636,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                   retryLabel="Re-read the market and retry"
                   onRetry={() => void retrySettlement()}
                 >
-                  <Link href={FALLBACK_ROOM_HREF} className="underline underline-offset-4">
+                  <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
                     Open the simulated example room instead
                   </Link>
                 </ErrorState>
@@ -623,9 +669,17 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                 </p>
               )}
               {winning > 0 && (
-                <Button variant="ink" disabled={busy || !walletReady} onClick={() => void claim()}>
-                  Claim {winning.toFixed(1)} mUSDC
-                </Button>
+                <div className="space-y-2">
+                  <p className="text-sm">
+                    {hasMarket
+                      ? `Claim sends one devnet transaction to the pm-AMM program and pays about ${winning.toFixed(1)} mUSDC to this burner.`
+                      : `Claim pays ${winning.toFixed(1)} mUSDC into this tab's simulated wallet. No transaction.`}
+                  </p>
+                  {hasMarket && <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program:" tone="card" />}
+                  <Button variant="ink" disabled={busy || !walletReady} onClick={() => void claim()}>
+                    Claim {winning.toFixed(1)} mUSDC
+                  </Button>
+                </div>
               )}
               {note && (
                 <p className="rounded-md bg-warn p-3 text-sm" aria-live="polite">
@@ -682,7 +736,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                   <li key={f.signature} className="break-all">
                     {shortAddress(f.trader)} bought {f.side} for {f.gross.toFixed(2)} mUSDC at {pct(f.side === "YES" ? f.price : 1 - f.price)}
                     {f.t !== null ? `, ${fmtTime(f.t)}` : ""}:{" "}
-                    <a className="underline underline-offset-2" href={explorerUrl("tx", f.signature)} target="_blank" rel="noreferrer">
+                    <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={explorerUrl("tx", f.signature)} target="_blank" rel="noopener noreferrer">
                       {f.signature.slice(0, 10)}...
                     </a>
                   </li>
@@ -690,7 +744,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                 {sent.map((s) => (
                   <li key={s.signature} className="break-all">
                     {s.label}:{" "}
-                    <a className="underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noreferrer">
+                    <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noopener noreferrer">
                       {s.signature.slice(0, 10)}...
                     </a>
                   </li>
