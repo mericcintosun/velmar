@@ -1,7 +1,7 @@
 // Keyless GitHub REST reads, called from the browser (60 requests per hour per IP).
 // This is the real path from the first commit: no mock behind it.
 
-import type { Room, Side } from "@/lib/data";
+import type { ResolutionCheck, Room, Side } from "@/lib/types";
 
 const API = "https://api.github.com";
 const HEADERS = { Accept: "application/vnd.github+json" };
@@ -139,16 +139,18 @@ export function roomFromLive(ref: MilestoneRef, live: LiveMilestone, nowMs: numb
   };
 }
 
-/** One request: is the milestone closed yet, and on which side of due_on? */
-export async function checkResolution(ref: MilestoneRef, dueOn: string, nowMs: number): Promise<{ outcome: Side | null; detail: string }> {
+/** One request: is the milestone closed yet, and on which side of due_on? closedAt is GitHub's own close time. */
+export async function checkResolution(ref: MilestoneRef, dueOn: string, nowMs: number): Promise<ResolutionCheck> {
   const m = await getMilestoneMeta(ref);
   const outcome = outcomeFor(m.state, m.closed_at, dueOn, nowMs);
-  if (outcome === "YES") return { outcome, detail: `Milestone closed on GitHub at ${m.closed_at}, before its due date.` };
+  const closedAt = m.state === "closed" ? m.closed_at : null;
+  if (outcome === "YES") return { outcome, closedAt, detail: `Milestone closed on GitHub at ${m.closed_at}, before its due date.` };
   if (outcome === "NO") {
     return {
       outcome,
+      closedAt,
       detail: m.state === "closed" ? "Milestone closed after its due date." : "The due date passed with the milestone still open.",
     };
   }
-  return { outcome: null, detail: "Milestone is still open on GitHub and the due date has not passed." };
+  return { outcome: null, closedAt: null, detail: "Milestone is still open on GitHub and the due date has not passed." };
 }

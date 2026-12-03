@@ -6,27 +6,31 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { getRoom, rooms, SEED_NOW, type Room } from "@/lib/data";
+import { getAdapter } from "@/lib/adapter";
+import { SEED_NOW } from "@/lib/data";
 import { fetchMilestone, GithubError, milestoneUrlForRoom, parseMilestoneUrl, roomFromLive, roomIdFor } from "@/lib/github";
 import { fmtDay, modelAt, pct, questionFor } from "@/lib/model";
-import { createMarket } from "@/lib/pm-amm";
+import type { Room } from "@/lib/types";
 
 type Preview = { room: Room; asOf: number; source: "seed" | "github" };
 type Phase = { kind: "idle" } | { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; preview: Preview };
 
-function seedPreview(url: string): Phase | null {
+function seedPreview(url: string, rooms: Room[]): Phase | null {
   const ref = parseMilestoneUrl(url);
-  const room = ref ? getRoom(roomIdFor(ref)) : undefined;
+  const id = ref ? roomIdFor(ref) : null;
+  const room = id ? rooms.find((r) => r.id === id) : undefined;
   return room ? { kind: "ready", preview: { room, asOf: Date.parse(SEED_NOW), source: "seed" } } : null;
 }
 
-const examples = rooms.filter((r) => r.status === "trading").slice(0, 4);
-
-export function ForecastWorkspace({ initialUrl }: { initialUrl: string }) {
+/** The workspace. Seed rooms come from the page (read through the adapter); live milestones are read from GitHub in the browser. */
+export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; rooms: Room[] }) {
   const router = useRouter();
+  const adapter = getAdapter();
+  const examples = rooms.filter((r) => r.status === "trading").slice(0, 4);
   const [url, setUrl] = useState(initialUrl);
-  const [phase, setPhase] = useState<Phase>(() => (initialUrl && seedPreview(initialUrl)) || { kind: "idle" });
+  const [phase, setPhase] = useState<Phase>(() => (initialUrl && seedPreview(initialUrl, rooms)) || { kind: "idle" });
   const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   async function read(target: string) {
     const ref = parseMilestoneUrl(target);
@@ -34,7 +38,8 @@ export function ForecastWorkspace({ initialUrl }: { initialUrl: string }) {
       setPhase({ kind: "error", message: "That is not a milestone link. Expected github.com/owner/repo/milestone/12." });
       return;
     }
-    const seeded = seedPreview(target);
+    setOpenError(null);
+    const seeded = seedPreview(target, rooms);
     if (seeded) {
       setPhase(seeded);
       return;
@@ -56,15 +61,21 @@ export function ForecastWorkspace({ initialUrl }: { initialUrl: string }) {
 
   async function open(p: Preview) {
     setOpening(true);
+    setOpenError(null);
     const m = modelAt(p.room, p.asOf);
-    await createMarket({
-      roomId: p.room.id,
-      question: questionFor(p.room),
-      seedPrice: m.probability,
-      endTs: Math.floor(Date.parse(p.room.dueOn) / 1000),
-      liquidity: p.room.liquidity,
-    });
-    router.push(`/forecast/${p.room.id}`);
+    try {
+      await adapter.createMarket({
+        roomId: p.room.id,
+        question: questionFor(p.room),
+        seedPrice: m.probability,
+        endTs: Math.floor(Date.parse(p.room.dueOn) / 1000),
+        liquidity: p.room.liquidity,
+      });
+      router.push(`/forecast/${p.room.id}`);
+    } catch (e) {
+      setOpening(false);
+      setOpenError(e instanceof Error ? `The market did not open: ${e.message}` : "The market did not open. Try again.");
+    }
   }
 
   return (
@@ -121,12 +132,24 @@ export function ForecastWorkspace({ initialUrl }: { initialUrl: string }) {
         <p className="max-w-[68ch] rounded-md border border-line p-4">Reading the milestone and its issues from GitHub...</p>
       )}
       {phase.kind === "error" && <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent">{phase.message}</p>}
-      {phase.kind === "ready" && <PreviewCard preview={phase.preview} opening={opening} onOpen={() => void open(phase.preview)} />}
+      {phase.kind === "ready" && (
+        <PreviewCard
+          preview={phase.preview}
+          opening={opening}
+          simulated={adapter.mode === "fake"}
+          onOpen={() => void open(phase.preview)}
+        />
+      )}
+      {openError && (
+        <p className="max-w-[68ch] rounded-md bg-bad p-4 text-on-accent" role="alert">
+          {openError}
+        </p>
+      )}
     </div>
   );
 }
 
-function PreviewCard({ preview, opening, onOpen }: { preview: Preview; opening: boolean; onOpen: () => void }) {
+function PreviewCard({ preview, opening, simulated, onOpen }: { preview: Preview; opening: boolean; simulated: boolean; onOpen: () => void }) {
   const { room, asOf, source } = preview;
   const m = modelAt(room, asOf);
   const resolved = room.status !== "trading";
@@ -156,7 +179,11 @@ function PreviewCard({ preview, opening, onOpen }: { preview: Preview; opening: 
         <Button size="lg" variant="ink" onClick={onOpen} disabled={opening}>
           {opening ? "Opening the room..." : resolved ? "Open the settled room" : `Open the market at ${pct(m.probability)}`}
         </Button>
-        <span className="text-sm text-deep">Devnet market creation is simulated in this build until the pm-AMM SDK adapter lands.</span>
+        {simulated && (
+          <span className="text-sm text-deep">
+            Simulated market: opening it sends no devnet transaction yet. The price still follows the pm-AMM curve.
+          </span>
+        )}
       </CardFooter>
     </Card>
   );
