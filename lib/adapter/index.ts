@@ -2,7 +2,7 @@
 // market actions; they never import a mock or the real adapter directly.
 //
 // ADAPTER_MODE comes from lib/config.ts (inlined at build time by next.config.ts), so server
-// code and client components agree on the mode. Anything other than "real" means fake.
+// code and client components agree on the mode. Real unless ADAPTER_MODE=fake.
 // This is the only place that branches on the mode to pick an adapter.
 
 import { fakeAdapter } from "@/lib/adapter/fake";

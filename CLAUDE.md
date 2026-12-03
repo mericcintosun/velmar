@@ -18,7 +18,7 @@
 - GitHub reads are keyless and run in the browser: 60 requests an hour per IP. Never move them to an API route or a server component (Vercel's shared IPs would use up the limit).
 - Never hand-edit program ids (`declare_id!`, `Anchor.toml`); `anchor keys sync` owns them.
 - IDENTITY.md is law for colors, fonts, routes, layout and motion.
-- Market actions go through `getAdapter()` in `lib/adapter/index.ts`. `ADAPTER_MODE=real` switches to `lib/adapter/real.ts`; anything else is the fake adapter.
+- Market actions go through `getAdapter()` in `lib/adapter/index.ts`. The default is `lib/adapter/real.ts`; `ADAPTER_MODE=fake` switches to the fake adapter.
 - `process.env` is read only in `lib/config.ts` (plus `next.config.ts` at build time). `@pm-amm/sdk` is imported by app code only in `lib/adapter/pm-amm-client.ts`, loaded with `await import()`. The one exception is `scripts/proof.mjs`, which loads the SDK's CJS build with `createRequire` for the lifecycle proof.
 - Devnet only: every RPC URL passes `assertDevnet` in `lib/config.ts`. The same pm-AMM program id runs on mainnet with real USDC.
 - The burner secret lives in the browser's localStorage only. Never log it, send it, or give it a `NEXT_PUBLIC_` name.

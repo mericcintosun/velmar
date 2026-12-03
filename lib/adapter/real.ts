@@ -1,6 +1,6 @@
 // Real adapter: the pm-AMM market lifecycle (create, swap, resolve, claim) on Solana devnet,
 // program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y, collateral devnet mUSDC, signed by a
-// browser burner wallet. Selected by ADAPTER_MODE=real.
+// browser burner wallet. The default; ADAPTER_MODE=fake swaps in the fake adapter.
 //
 // Seed rooms have no GitHub milestone, so every method delegates them to the fake adapter and
 // they stay simulated (and say so on screen). Live GitHub rooms go to devnet. The SDK is

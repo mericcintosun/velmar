@@ -4,8 +4,11 @@
 
 export type AdapterModeSetting = "fake" | "real";
 
-/** "real" only when ADAPTER_MODE=real at build time (next.config.ts inlines it). Default fake. */
-export const ADAPTER_MODE: AdapterModeSetting = process.env.ADAPTER_MODE === "real" ? "real" : "fake";
+/**
+ * Default "real": live GitHub rooms run on the pm-AMM on devnet. ADAPTER_MODE=fake at build time
+ * opts out (next.config.ts inlines it). Seed example rooms are simulated in both modes.
+ */
+export const ADAPTER_MODE: AdapterModeSetting = process.env.ADAPTER_MODE === "fake" ? "fake" : "real";
 
 /** Helius devnet key. Visible in the browser by design: restrict it to your domain in the Helius dashboard. */
 export const HELIUS_API_KEY: string = process.env.NEXT_PUBLIC_HELIUS_API_KEY ?? "";

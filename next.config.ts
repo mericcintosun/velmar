@@ -17,7 +17,8 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_BRAND_FILES: brandFiles.join(","),
     // Inlined at build time so client components see the same adapter mode as the server.
-    ADAPTER_MODE: process.env.ADAPTER_MODE === "real" ? "real" : "fake",
+    // Default real (live GitHub rooms on the devnet pm-AMM); ADAPTER_MODE=fake opts out.
+    ADAPTER_MODE: process.env.ADAPTER_MODE === "fake" ? "fake" : "real",
   },
   // @anchor-lang/core's browser build still references Node's fs (and friends) for IDL
   // workspace loading, which Velmar never calls. Stub them out of client bundles.
