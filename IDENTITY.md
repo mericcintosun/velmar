@@ -84,3 +84,7 @@ Rules:
 - every interaction is driven by the real seed data; a decorative animation with no product meaning does not count as a signature
 
 ## Amendments (append-only; later phases add dated lines here, never edit anything above)
+
+- 2026-12-03 (phase 5): scene-1 sits in band 2, not the hero, because the first screen's artifact is the live data chart (signature 1) with its milestone picker and sentence.
+- 2026-12-03 (phase 5): from band 2 on, `velmar-enter` also runs on the scroll timeline (`animation-timeline: view()`) inside `@supports`, with `transform-origin` alternating left and right by band; still one keyframe block, and reduced motion turns it off.
+- 2026-12-03 (phase 5): signature 3 is the "Both lines" / "Gap" switch on the room chart: the same points morph between the two probability lines and the gap in points around zero.
