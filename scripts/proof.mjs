@@ -15,7 +15,8 @@
 // Each block is rewritten between <!-- PROOF:BEGIN name --> and <!-- PROOF:END name -->.
 // The lifecycle block is rewritten after every completed step, so a killed run keeps the
 // signatures it earned and names the step it stopped at. Only a run that reaches claim rewrites
-// the README `market` block, the SUBMISSION `devnetproof` block and lib/data/devnet-proof.json;
+// the README `market` block, the README Addresses row "Velmar demo market (devnet)" (the market
+// address and its explorer link), the SUBMISSION `devnetproof` block and lib/data/devnet-proof.json;
 // any other run leaves an earlier complete record untouched.
 // On failure the block says "Not run in this build: <reason>". Always exits 0.
 // This script is the one place outside lib/adapter/pm-amm-client.ts that loads @pm-amm/sdk.
@@ -172,6 +173,9 @@ function loadFunder(Keypair) {
     throw new Error(`the file named by ${FUNDER_ENV} does not hold a valid keypair`);
   }
 }
+
+/** The README Addresses row a complete run fills with the proof market's address. */
+const MARKET_ROW = /^\| Velmar demo market \(devnet\) \|.*$/m;
 
 function replaceBlock(text, name, body) {
   const begin = `<!-- PROOF:BEGIN ${name} -->`;
@@ -554,6 +558,17 @@ try {
   if (complete) blocks.push(["market", marketBody(progress)]);
   rewriteFile(readmePath, blocks);
   console.log(`proof: README.md updated (devnet, tests, lifecycle${complete ? " and market" : ""} blocks)`);
+  if (complete) {
+    // Only a complete run fills the Addresses row; any other run leaves it as it was.
+    const text = readFileSync(readmePath, "utf8");
+    const row = `| Velmar demo market (devnet) | \`${progress.market}\` (script-run proof market) | [explorer](${addressLink(progress.market)}) |`;
+    if (MARKET_ROW.test(text)) {
+      writeFileSync(readmePath, text.replace(MARKET_ROW, () => row));
+      console.log("proof: README.md Addresses row for the demo market filled");
+    } else {
+      console.log("proof: README.md Addresses row for the demo market not found, left as it was");
+    }
+  }
 } catch (e) {
   console.log(`proof: README.md not updated (${e instanceof Error ? e.message : "unknown"})`);
 }
