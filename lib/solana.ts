@@ -3,10 +3,31 @@
 //  - keyless path: Solana's public devnet RPC otherwise. Same functions, both paths.
 // Every RPC URL comes from lib/config.ts and passes assertDevnet: no path reaches mainnet.
 
-import { Connection, PublicKey } from "@solana/web3.js";
-import { OUTBOUND_RETRIES, OUTBOUND_TIMEOUT_MS, PM_AMM_PROGRAM_ID, VELMAR_PROGRAM_ID, rpcEndpoint } from "@/lib/config";
+import { Connection, PublicKey, type ParsedTransactionWithMeta, type TokenBalance } from "@solana/web3.js";
+import {
+  DEVNET_GENESIS_HASH,
+  HISTORY_CONCURRENCY,
+  HISTORY_SIGNATURE_LIMIT,
+  OUTBOUND_RETRIES,
+  OUTBOUND_TIMEOUT_MS,
+  PM_AMM_PROGRAM_ID,
+  PUBLIC_DEVNET_RPC,
+  VELMAR_PROGRAM_ID,
+  assertDevnet,
+  rpcEndpoint as configuredEndpoint,
+} from "@/lib/config";
+import type { TokenRow, TxSummary } from "@/lib/market-history";
 
-export { rpcEndpoint };
+/**
+ * Set by "Switch to public devnet RPC" (wallet state wrong-network). Memory only, for this
+ * tab: a reload goes back to the configured RPC.
+ */
+let override: { url: string; label: string } | null = null;
+
+/** The RPC this tab talks to: the configured one, or public devnet after a switch. */
+export function rpcEndpoint(): { url: string; label: string } {
+  return override ?? configuredEndpoint();
+}
 
 /**
  * fetch for the RPC connection: the configured timeout on every call and exactly one retry
@@ -33,12 +54,87 @@ const rpcFetch: typeof fetch = async (input, init) => {
 let shared: Connection | null = null;
 export function connection(): Connection {
   if (!shared) {
-    shared = new Connection(rpcEndpoint().url, { commitment: "confirmed", fetch: rpcFetch, disableRetryOnRateLimit: true });
+    const url = rpcEndpoint().url;
+    assertDevnet(url);
+    shared = new Connection(url, { commitment: "confirmed", fetch: rpcFetch, disableRetryOnRateLimit: true });
   }
   return shared;
 }
 
+/**
+ * Rebuilds the shared Connection on Solana's public devnet RPC. The pm-AMM client in
+ * lib/adapter/pm-amm-client.ts compares its connection with connection() on every call, so
+ * it is rebuilt on the next use.
+ */
+export function switchToPublicRpc(): void {
+  assertDevnet(PUBLIC_DEVNET_RPC);
+  override = { url: PUBLIC_DEVNET_RPC, label: "public devnet RPC" };
+  shared = null;
+}
+
+/** True when the RPC's genesis hash is devnet's. Anything else is the wrong network. */
+export async function isDevnetGenesis(): Promise<boolean> {
+  const hash = await connection().getGenesisHash();
+  return hash === DEVNET_GENESIS_HASH;
+}
+
 export const explorerUrl = (kind: "address" | "tx", id: string) => `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
+
+// ---- Market history (the team price line) ----
+
+export interface SignatureRow {
+  signature: string;
+  failed: boolean;
+  blockTime: number | null;
+}
+
+/** The market account's latest signatures, newest first (one RPC call). */
+export async function marketSignatures(marketAddress: string): Promise<SignatureRow[]> {
+  const sigs = await connection().getSignaturesForAddress(new PublicKey(marketAddress), { limit: HISTORY_SIGNATURE_LIMIT });
+  return sigs.map((s) => ({ signature: s.signature, failed: s.err !== null, blockTime: s.blockTime ?? null }));
+}
+
+function rows(list: TokenBalance[] | null | undefined): TokenRow[] {
+  return (list ?? []).map((b) => ({
+    mint: b.mint,
+    owner: b.owner ?? null,
+    amount: Number(b.uiTokenAmount.amount) / 10 ** b.uiTokenAmount.decimals,
+  }));
+}
+
+function summarize(signature: string, tx: ParsedTransactionWithMeta | null): TxSummary | null {
+  if (!tx || !tx.meta || tx.meta.err !== null) return null;
+  const payer = tx.transaction.message.accountKeys[0]?.pubkey;
+  if (!payer) return null;
+  return {
+    signature,
+    blockTime: tx.blockTime ?? null,
+    feePayer: payer.toBase58(),
+    pre: rows(tx.meta.preTokenBalances),
+    post: rows(tx.meta.postTokenBalances),
+  };
+}
+
+/**
+ * Parsed transactions, at most HISTORY_CONCURRENCY in flight (single requests, no JSON-RPC
+ * batch). A transaction that failed on chain comes back as null; one the RPC cannot return
+ * yet is missing from the map.
+ */
+export async function parsedSummaries(signatures: string[]): Promise<Map<string, TxSummary | null>> {
+  const out = new Map<string, TxSummary | null>();
+  const c = connection();
+  let next = 0;
+  async function worker() {
+    while (next < signatures.length) {
+      const sig = signatures[next++];
+      const tx = await c.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+      // Not readable yet: left out, so the next poll asks again. Failed on chain: kept as null.
+      if (tx) out.set(sig, summarize(sig, tx));
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(HISTORY_CONCURRENCY, signatures.length) }, () => worker()));
+  return out;
+}
 
 export interface ProgramProbe {
   rpc: string;

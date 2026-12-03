@@ -12,14 +12,16 @@
 //   client.send.resolveMarket(market, "yes" | "no") -> Promise<string>
 //   client.send.claimWinnings(market) -> Promise<string>
 //   client.fetchMarket(market) -> Promise<MarketAccount | null>; fields used: authority, collateralMint,
-//       yesMint, noMint, endTs (BN), reserveYes, reserveNo (u128), resolved, winningSide (u8), initialPriceBps
+//       yesMint, noMint, startTs, endTs (BN), reserveYes, reserveNo (u128), resolved, winningSide (u8), initialPriceBps
+// send.* adds the compute budget and token accounts; the SDK documents no priority fee option.
+// Swaps emit no event, so lib/market-history.ts reads fills from token balance changes.
 // UNVERIFIED: the market's winningSide encoding is undocumented; this file assumes the bet-vault
 // convention (1 = YES, 2 = NO). Check it against the first resolved devnet market.
 
 import { AnchorProvider } from "@anchor-lang/core";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
 import { capitalPhi, phi } from "@pm-amm/sdk/math";
-import { Keypair, PublicKey, Transaction, VersionedTransaction } from "@solana/web3.js";
+import { Keypair, PublicKey, Transaction, VersionedTransaction, type Connection } from "@solana/web3.js";
 import { loadBurner, tokenBalances } from "@/lib/burner";
 import { MUSDC_DECIMALS, MUSDC_MINT, PM_AMM_PROGRAM_ID } from "@/lib/config";
 import { clampProbability, priceToBps } from "@/lib/market-core";
@@ -56,14 +58,16 @@ class BurnerWallet {
   }
 }
 
-let shared: PmAmmClient | null = null;
+let shared: { client: PmAmmClient; conn: Connection } | null = null;
 
+/** The signing client, rebuilt whenever lib/solana.ts hands out a new Connection (RPC switch). */
 function client(): PmAmmClient {
-  if (shared) return shared;
+  const conn = connection();
+  if (shared && shared.conn === conn) return shared.client;
   const wallet = new BurnerWallet(loadBurner());
-  const provider = new AnchorProvider(connection(), wallet, { commitment: "confirmed", preflightCommitment: "confirmed" });
-  shared = PmAmmClient.fromProvider(provider, new PublicKey(PM_AMM_PROGRAM_ID), new PublicKey(MUSDC_MINT));
-  return shared;
+  const provider = new AnchorProvider(conn, wallet, { commitment: "confirmed", preflightCommitment: "confirmed" });
+  shared = { client: PmAmmClient.fromProvider(provider, new PublicKey(PM_AMM_PROGRAM_ID), new PublicKey(MUSDC_MINT)), conn };
+  return shared.client;
 }
 
 const asNumber = (v: { toString(): string } | number | bigint): number => Number(v.toString());
@@ -89,7 +93,7 @@ function priceFromAccount(acc: MarketAccount): number {
     const g = u * capitalPhi(u) + phi(u);
     return Math.log(g) - Math.log(g - u);
   };
-  // |u| ≤ 4 covers P from 0.00003 to 0.99997 (the UI clamps to 1%–99%) and keeps g − u well
+  // |u| ≤ 4 covers P from 0.00003 to 0.99997 (the UI clamps to 1% to 99%) and keeps g − u well
   // above the error of the SDK's Φ approximation.
   let lo = -4;
   let hi = 4;
@@ -108,6 +112,10 @@ export interface ChainMarket {
   outcome: Side | null;
   authority: string;
   mint: string;
+  startTs: number;
+  initialPrice: number;
+  yesMint: string;
+  noMint: string;
   yes: number;
   no: number;
   usdc: number;
@@ -136,6 +144,11 @@ export async function readChainMarket(marketAddress: string): Promise<ChainMarke
     outcome: sideFrom(Boolean(acc.resolved), acc.winningSide),
     authority: authority.toBase58(),
     mint: collateralMint.toBase58(),
+    startTs: asNumber(acc.startTs),
+    // 0 means the legacy 50/50 seed.
+    initialPrice: acc.initialPriceBps > 0 ? acc.initialPriceBps / 10_000 : 0.5,
+    yesMint: yesMint.toBase58(),
+    noMint: noMint.toBase58(),
     yes,
     no,
     usdc,

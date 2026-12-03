@@ -88,6 +88,13 @@ export interface MarketState {
   authority: string;
   /** Collateral mint, base58. */
   mint: string;
+  /** Unix seconds the market opened (the account's startTs). */
+  startTs: number;
+  /** YES opening price from initialPriceBps, 0 to 1 (0.5 when the account says 0, the legacy default). */
+  initialPrice: number;
+  /** Outcome token mints, base58. */
+  yesMint: string;
+  noMint: string;
   /** This browser's burner balances, human units. */
   yes: number;
   no: number;
@@ -154,6 +161,9 @@ export interface ResolutionCheck {
   /** When the milestone closed, as reported by the source (GitHub or the simulation). */
   closedAt: string | null;
   detail: string;
+  /** GitHub's own issue counts on the milestone (live rooms only). A change means the room re-reads the issues. */
+  openIssues?: number;
+  closedIssues?: number;
 }
 
 export interface ResolveArgs {
@@ -177,8 +187,13 @@ export interface VelmarAdapter {
   mode: AdapterMode;
   listRooms(): Promise<Room[]>;
   getRoom(id: string): Promise<Room | null>;
-  /** Funds this browser's wallet for one room (seed rooms get the simulated wallet). */
-  fundWallet(args?: { roomId?: string }): Promise<FundedWallet>;
+  /**
+   * Funds this browser's wallet for one room (seed rooms get the simulated wallet).
+   * readOnly: only read the balances, no airdrop and no faucet request.
+   */
+  fundWallet(args?: { roomId?: string; readOnly?: boolean }): Promise<FundedWallet>;
+  /** This browser's wallet address for a room, read without funding anything. null when simulated. */
+  walletAddress(args: { roomId: string }): Promise<string | null>;
   createMarket(args: CreateMarketArgs): Promise<MarketHandle>;
   executeSwap(args: SwapArgs): Promise<SwapResult>;
   readMarket(args: ReadMarketArgs): Promise<MarketState | null>;
