@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { explorerUrl } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
@@ -34,14 +35,16 @@ export function AddressChip({ address, label, tone = "block", className }: { add
       <code className={cn("inline-flex min-h-11 items-center rounded-md border px-2 font-sans text-sm", border)} title={address}>
         {short(address)}
       </code>
-      <button
+      <Button
         type="button"
+        size="sm"
+        variant={tone === "card" ? "onCard" : "outline"}
         onClick={() => void copy()}
-        className={cn("inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border px-2 text-xs font-semibold", border, hover)}
+        className="min-w-11 px-2"
         aria-label={`Copy the full address ${address}`}
       >
         {copied ? "Copied" : failed ? "Copy failed" : "Copy"}
-      </button>
+      </Button>
       <a
         href={explorerUrl("address", address)}
         target="_blank"

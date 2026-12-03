@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AddressChip } from "@/components/address-chip";
 import { BrandMark } from "@/components/brand-mark";
 import { MainNav } from "@/components/main-nav";
+import { Disclosure } from "@/components/ui/disclosure";
 import { getAdapter } from "@/lib/adapter";
 import { DEVNET_GENESIS_HASH, MUSDC_MINT, PM_AMM_PROGRAM_ID } from "@/lib/config";
 import { FEATURED_ROOM_ID } from "@/lib/data";
@@ -16,8 +17,18 @@ const body = Figtree({ subsets: ["latin"], display: "swap", variable: "--font-fi
 const DESCRIPTION =
   "Standups say on track until the last week. Velmar prices your GitHub milestone from its burndown and your team's trades on a Solana pm-AMM.";
 
+const REPO_URL = "https://github.com/mericcintosun/velmar";
+const HACKATHON_URL = "https://hackathons.solana.com/hackathons/perps-and-prediction-markets";
+const footerLink = "inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** One sentence naming what every room in this deployment runs on. */
+const modeSentence =
+  getAdapter().mode === "real"
+    ? `Mode: live GitHub rooms run on ${LIVE_MARKET_LABEL}, signed by a burner wallet in your browser; seed rooms are labeled "${SIMULATED_MARKET_LABEL}"`
+    : `Mode: every room in this build is labeled "${SIMULATED_MARKET_LABEL}"`;
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://velmar.vercel.app"),
+  metadataBase: new URL("https://velmar-seven.vercel.app"),
   title: { default: "Velmar: will it ship on time?", template: "%s | Velmar" },
   description: DESCRIPTION,
   openGraph: { title: "Velmar: will it ship on time?", description: DESCRIPTION, siteName: "Velmar", type: "website" },
@@ -29,7 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body className="min-h-screen antialiased">
         <header className="sticky top-0 z-40 border-b border-line bg-background">
-          <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-2">
+          <div className="mx-auto flex min-h-16 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-2">
             <Link href="/" className="flex items-center gap-2 font-display text-xl font-semibold">
               <BrandMark />
               Velmar
@@ -39,19 +50,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main>{children}</main>
         <footer className="border-t border-line bg-deep">
-          <div className="mx-auto max-w-6xl px-5 py-8 text-sm leading-relaxed">
-            <p className="max-w-[68ch]">
-              Velmar runs on Solana devnet with mUSDC play money and the $PREDICT pm-AMM.{" "}
-              {getAdapter().mode === "real"
-                ? `Rooms for a live GitHub milestone: ${LIVE_MARKET_LABEL}, signed by a burner wallet in your browser. Seed rooms: ${SIMULATED_MARKET_LABEL}`
-                : `Every room in this build: ${SIMULATED_MARKET_LABEL}`}{" "}
-              Built for the Solana Foundation Perps and Prediction Markets hackathon, December 2026. Devnet reads go through Helius when a
-              key is set.
-            </p>
-            <section aria-labelledby="footer-security" className="mt-6 max-w-[68ch] space-y-2 border-t border-line pt-6">
-              <h2 id="footer-security" className="text-2xl font-semibold">
-                About and security
-              </h2>
+          <div className="mx-auto max-w-5xl space-y-3 px-5 py-6 text-sm leading-relaxed">
+            <p className="max-w-[68ch]">{modeSentence}</p>
+            <nav aria-label="Footer" className="flex flex-wrap gap-x-5">
+              <a className={footerLink} href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                Source on GitHub
+              </a>
+              <a className={footerLink} href={HACKATHON_URL} target="_blank" rel="noopener noreferrer">
+                Perps and Prediction Markets hackathon
+              </a>
+              <Link className={footerLink} href="/how">
+                Method
+              </Link>
+            </nav>
+            <Disclosure summary="About and security" className="max-w-[68ch]">
+              <p>
+                Velmar runs on Solana devnet with mUSDC play money and the $PREDICT pm-AMM. Built for the Solana Foundation Perps and
+                Prediction Markets hackathon, December 2026. Devnet reads go through Helius when a key is set.
+              </p>
               <p>
                 Network: Solana devnet, genesis hash <span className="break-all">{DEVNET_GENESIS_HASH}</span>. Every RPC URL is checked to be
                 devnet; nothing here touches mainnet.
@@ -69,16 +85,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </p>
               <p>
                 Source:{" "}
-                <a
-                  className="inline-flex min-h-11 items-center underline underline-offset-4"
-                  href="https://github.com/mericcintosun/velmar"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <a className={footerLink} href={REPO_URL} target="_blank" rel="noopener noreferrer">
                   github.com/mericcintosun/velmar
                 </a>
               </p>
-            </section>
+            </Disclosure>
           </div>
         </footer>
       </body>

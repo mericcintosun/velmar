@@ -5,7 +5,7 @@ Main deadline: 8 December 2026, 21:00 UTC (4:00 pm ET). Register first, then use
 ## 1st Place
 
 - entryMode: automatic
-- action: Submit the project with at least one link (GitHub repository, live demo at https://velmar.vercel.app, or the video). Every submission is judged for the main placements; there is nothing extra to tick.
+- action: Submit the project with at least one link (the GitHub repository the live demo at https://velmar-seven.vercel.app). Every submission is judged for the main placements; there is nothing extra to tick.
 - deadline: 8 December 2026, 21:00 UTC
 - watch: Seed walkthrough step 5 (the scrubber names the day the team broke from the burndown) and step 7 (the room settles itself).
 

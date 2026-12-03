@@ -49,15 +49,16 @@ export function MainNav({ ctaHref }: { ctaHref: string }) {
           <Link href={ctaHref}>Open the example room</Link>
         </Button>
       </nav>
-      <button
+      <Button
         type="button"
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-line px-3 text-sm font-semibold hover:bg-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
+        variant="outline"
+        className="min-w-11 px-3 md:hidden"
         aria-expanded={open}
         aria-controls="main-nav-panel"
         onClick={() => setOpen((v) => !v)}
       >
         {open ? "Close" : "Menu"}
-      </button>
+      </Button>
       <nav
         id="main-nav-panel"
         aria-label="Main"

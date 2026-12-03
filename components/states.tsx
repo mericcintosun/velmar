@@ -99,7 +99,7 @@ export function HomeSkeleton() {
 
 export function ForecastSkeleton() {
   return (
-    <Skeleton label="Loading the workspace and the rooms already trading..." className="mx-auto max-w-6xl px-5 py-14">
+    <Skeleton label="Loading the workspace and the rooms already trading..." className="mx-auto max-w-5xl px-5 py-14">
       <SkeletonBlock className="h-12 w-2/3" />
       <SkeletonBlock className="h-6 w-1/2" />
       <SkeletonBlock className="h-36 w-full bg-deep" />
@@ -137,7 +137,7 @@ export function RoomSkeleton({ label = "Opening the room..." }: { label?: string
 
 export function HowSkeleton() {
   return (
-    <Skeleton label="Loading the method page..." className="mx-auto max-w-6xl px-5 py-14">
+    <Skeleton label="Loading the method page..." className="mx-auto max-w-5xl px-5 py-14">
       <SkeletonBlock className="h-12 w-2/3" />
       <SkeletonBlock className="h-6 w-3/4" />
       <div className="grid gap-6 md:grid-cols-2">
