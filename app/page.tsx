@@ -7,11 +7,10 @@ import { Button } from "@/components/ui/button";
 import { getAdapter } from "@/lib/adapter";
 import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
 import { ALARM_GAP, points, snapshot } from "@/lib/model";
-import { BURNER_START_BALANCE } from "@/lib/pm-amm";
 import type { Room } from "@/lib/types";
 
 export const metadata: Metadata = {
-  title: { absolute: "Velmar: will the milestone ship on time?" },
+  title: { absolute: "Velmar: will it ship on time?" },
 };
 
 const asOf = Date.parse(SEED_NOW);
@@ -69,7 +68,8 @@ export default async function Home() {
       <section className="bg-deep">
         <div className="velmar-enter mx-auto max-w-5xl space-y-8 px-5 py-20">
           <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            When price and burndown drift {Math.round(ALARM_GAP * 100)} points apart, the manager hears it this week, not in the last week of the sprint.
+            When price and burndown drift {Math.round(ALARM_GAP * 100)} points apart, the engineering manager or open source maintainer hears
+            it this week, not in the last week of the sprint.
           </h2>
           {ladder.length === 0 && (
             <EmptyState message="No rooms are trading right now, so there is no gap to rank." ctaLabel="Open a room" ctaHref="/forecast" />
@@ -107,8 +107,8 @@ export default async function Home() {
       <section className="bg-ground">
         <div className="velmar-enter mx-auto max-w-5xl space-y-10 px-5 py-20">
           <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Teammates join from an invite link with a burner wallet and {BURNER_START_BALANCE} play mUSDC, so a 20 mUSDC opinion costs a fraction of a cent
-            in Solana fees.
+            Teammates join from an invite link and trade devnet play mUSDC from a burner wallet in the browser, so an opinion costs a
+            fraction of a cent in Solana fees.
           </h2>
           <SceneSlot
             n={2}
