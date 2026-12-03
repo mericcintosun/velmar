@@ -1,5 +1,6 @@
 // pm-AMM pricing (Paradigm, "pm-AMM: A Uniform AMM for Prediction Markets", 2024)
-// plus the adapters that will call the official $PREDICT pm-AMM program on devnet.
+// Math and constants only. Market actions (create, swap, resolve, claim, fund)
+// live behind the adapter in lib/adapter/.
 //
 // Dynamic pm-AMM invariant, with z = (y - x) / (L * sqrt(T - t)):
 //   (y - x) * Phi(z) + L * sqrt(T - t) * phi(z) - y = 0,   YES price = Phi(z)
@@ -7,7 +8,9 @@
 // unit of liquidity left and the LP is protected from last-hour certainty.
 // That is exactly the shape of a "will this milestone ship by its due date" market.
 
-import type { Side } from "@/lib/data";
+import type { Side, SwapQuote } from "@/lib/types";
+
+export type { SwapQuote };
 
 export const PM_AMM_PROGRAM_ID = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
 export const BURNER_START_BALANCE = 100;
@@ -55,14 +58,6 @@ export function reserves(z: number, lt: number): { x: number; y: number } {
   return { y: lt * (z * Phi + phi), x: lt * (phi - z * (1 - Phi)) };
 }
 
-export interface SwapQuote {
-  priceBefore: number;
-  priceAfter: number;
-  /** Outcome tokens the trader receives (each pays 1 mUSDC if its side wins). */
-  shares: number;
-  avgPrice: number;
-}
-
 /**
  * Buy `amount` mUSDC of YES or NO. The collateral mints `amount` of both tokens;
  * the unwanted side goes into the pool and the pool releases the wanted side
@@ -86,60 +81,3 @@ export function quoteSwap(args: { price: number; liquidity: number; msLeft: numb
   return { priceBefore, priceAfter: clampPrice(normalCdf(z1)), shares, avgPrice: args.amount / shares };
 }
 
-// Adapters. Each one is the single place a mock lives; the UI already calls
-// them with the arguments the real SDK needs.
-
-export interface MarketHandle {
-  roomId: string;
-  marketAddress: string | null;
-  signature: string | null;
-  simulated: boolean;
-}
-
-export async function createMarket(args: {
-  roomId: string;
-  question: string;
-  seedPrice: number;
-  endTs: number;
-  liquidity: number;
-}): Promise<MarketHandle> {
-  // TODO: swap mock for @pm-amm/sdk createMarket on program PM_AMM_PROGRAM_ID:
-  //   endTs = milestone due_on (unix seconds, at least 300 s in the future),
-  //   initial price = args.seedPrice (the Poisson burndown probability),
-  //   collateral = devnet mUSDC, liquidity L = args.liquidity.
-  // Return the market PDA and the transaction signature for the explorer link.
-  void args;
-  return { roomId: args.roomId, marketAddress: null, signature: null, simulated: true };
-}
-
-export async function executeSwap(args: {
-  roomId: string;
-  side: Side;
-  amount: number;
-  price: number;
-  liquidity: number;
-  msLeft: number;
-}): Promise<SwapQuote & { signature: string | null }> {
-  // TODO: swap mock for @pm-amm/sdk swap (quote via pm-amm-helpers.ts, signed by the burner wallet).
-  return { ...quoteSwap(args), signature: null };
-}
-
-export async function resolveMarket(args: { roomId: string; outcome: Side; closedAt: string | null }): Promise<{ signature: string | null }> {
-  // TODO: swap mock for @pm-amm/sdk resolveMarket, signed by the room creator's wallet.
-  void args;
-  return { signature: null };
-}
-
-export async function claimWinnings(args: { roomId: string; shares: number }): Promise<{ payout: number; signature: string | null }> {
-  // TODO: swap mock for @pm-amm/sdk claimWinnings. Each winning share redeems 1 mUSDC.
-  return { payout: args.shares, signature: null };
-}
-
-export async function fundBurner(): Promise<{ address: string; balance: number }> {
-  // TODO: swap mock for the PREDICT burner wallet kit (burner.ts) plus the devnet
-  // mUSDC faucet POST. The address below is a local label, not a real keypair.
-  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-  let address = "";
-  for (let i = 0; i < 8; i++) address += alphabet[Math.floor(Math.random() * alphabet.length)];
-  return { address, balance: BURNER_START_BALANCE };
-}

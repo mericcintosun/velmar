@@ -14,7 +14,11 @@ const brandFiles = fs.existsSync(brandDir)
   : [];
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_BRAND_FILES: brandFiles.join(",") },
+  env: {
+    NEXT_PUBLIC_BRAND_FILES: brandFiles.join(","),
+    // Inlined at build time so client components see the same adapter mode as the server.
+    ADAPTER_MODE: process.env.ADAPTER_MODE === "real" ? "real" : "fake",
+  },
 };
 
 export default nextConfig;

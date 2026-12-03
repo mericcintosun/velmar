@@ -1,7 +1,7 @@
 // The burndown model and the price series every chart in Velmar draws.
 // Pure math, no browser APIs, safe on the server and in client components.
 
-import type { Room, Side, Trade } from "@/lib/data";
+import type { Room, Side, Trade } from "@/lib/types";
 import { clampPrice, quoteSwap } from "@/lib/pm-amm";
 
 export const DAY_MS = 86_400_000;
