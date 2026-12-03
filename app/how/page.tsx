@@ -1,0 +1,149 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { DevnetProbe } from "@/components/devnet-probe";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
+import { FEATURED_ROOM_ID, getRoom, SEED_NOW } from "@/lib/data";
+import { fmtDay, modelAt, pct } from "@/lib/model";
+import { PM_AMM_PROGRAM_ID, quoteSwap } from "@/lib/pm-amm";
+
+export const metadata: Metadata = {
+  title: "Method | Velmar",
+  description: "How Velmar prices a milestone deadline: a Poisson burndown, a pm-AMM market on Solana, and resolution from GitHub.",
+};
+
+const HOUR = 3_600_000;
+const horizons = [
+  { label: "9 days before due", ms: 9 * 24 * HOUR },
+  { label: "1 day before due", ms: 24 * HOUR },
+  { label: "1 hour before due", ms: HOUR },
+];
+
+export default function HowPage() {
+  const room = getRoom(FEATURED_ROOM_ID);
+  const m = room ? modelAt(room, Date.parse(SEED_NOW)) : null;
+  const moves = horizons.map((h) => ({
+    ...h,
+    q: quoteSwap({ price: 0.5, liquidity: 40, msLeft: h.ms, side: "YES", amount: 20 }),
+  }));
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-12 px-5 py-14">
+      <div className="space-y-4">
+        <h1 className="text-4xl font-semibold md:text-5xl">How Velmar prices a deadline</h1>
+        <p className="max-w-[68ch] text-lg leading-relaxed">
+          Three pieces, each doing one job: GitHub says what is left, a Poisson model turns that into odds, and a pm-AMM market on Solana
+          lets the people doing the work disagree with the model, in public.
+        </p>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>1. The burndown model</CardTitle>
+            <CardDescription>Seeds the opening price and draws the dashed line.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm leading-relaxed">
+            <p>
+              Velmar counts the issues closed since the milestone was created and divides by the days elapsed (with half an issue and one
+              day of prior, so a fresh milestone does not read as zero). That rate, lambda, times the days left gives the expected number
+              of closures before the due date. The chance of shipping is the Poisson probability of at least as many closures as there are
+              open issues.
+            </p>
+            {room && m && (
+              <p className="rounded-md bg-primary p-3">
+                {room.milestoneTitle} on {fmtDay(SEED_NOW)}: {m.closed} closed, {m.remaining} open, lambda {m.lambda.toFixed(2)} a day,{" "}
+                {m.daysLeft.toFixed(1)} days left. Model: {pct(m.probability)}.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>2. Why the pm-AMM</CardTitle>
+            <CardDescription>The market maker built for markets that end on a date.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm leading-relaxed">
+            <p>
+              In a deadline market the information arrives late: the last two days decide most milestones. The pm-AMM scales its liquidity
+              with the square root of the time left, so the pool hands out less depth exactly when insiders know the most. LMSR and a
+              constant-product pool keep the same depth until the end and bleed to whoever closes the last issue.
+            </p>
+            <table className="w-full text-left">
+              <caption className="pb-2 text-left font-semibold">A 20 mUSDC YES buy at 50%, liquidity L = 40</caption>
+              <thead>
+                <tr className="border-b border-line">
+                  <th className="py-1 font-semibold">When</th>
+                  <th className="py-1 font-semibold">Price after</th>
+                  <th className="py-1 font-semibold">Shares</th>
+                </tr>
+              </thead>
+              <tbody>
+                {moves.map((row) => (
+                  <tr key={row.label} className="border-b border-line/40">
+                    <td className="py-1">{row.label}</td>
+                    <td className="py-1">{pct(row.q.priceAfter)}</td>
+                    <td className="py-1">{row.q.shares.toFixed(1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-deep">Computed live by lib/pm-amm.ts from the pm-AMM invariant.</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>3. Why Solana</CardTitle>
+            <CardDescription>Many tiny trades, one public settlement.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm leading-relaxed">
+            <p>
+              A room lives on teammates making dozens of 5 to 20 mUSDC trades from burner wallets opened by an invite link. That loop only
+              works when a trade costs a fraction of a cent and confirms before the standup ends. Settlement is a transaction anyone on the
+              team can audit, not a row in the manager&apos;s spreadsheet.
+            </p>
+            <p className="break-all">
+              Markets run on the official pm-AMM program {PM_AMM_PROGRAM_ID}. A small Velmar Anchor program records each room: its
+              milestone, due date, opening model price and the GitHub outcome.
+            </p>
+          </CardContent>
+        </Card>
+
+        <DevnetProbe />
+      </div>
+
+      <section className="space-y-4" aria-labelledby="limits-heading">
+        <h2 id="limits-heading" className="text-3xl font-semibold">
+          Limits we state up front
+        </h2>
+        <div className="space-y-3">
+          <Disclosure summary="Play money only, with position limits">
+            <p>
+              Betting on your own deadline invites an obvious game: slow down and collect on NO. Velmar runs on devnet mUSDC, caps each
+              trade at 50 mUSDC and starts each burner with 100. It is a signal tool for a team, not a payroll bonus.
+            </p>
+          </Disclosure>
+          <Disclosure summary="Resolution depends on the creator's tab, for now">
+            <p>
+              The creator&apos;s browser polls GitHub and signs resolveMarket. Anyone in the room can press Check GitHub now, but the
+              signature still comes from the creator. A mainnet version moves this to a keeper or a multisig.
+            </p>
+          </Disclosure>
+          <Disclosure summary="GitHub's keyless limit is 60 requests an hour">
+            <p>
+              Reading a milestone costs two requests. A live room polls once a minute while the tab is visible, which fits the limit with
+              room to spare. Seed rooms never call GitHub.
+            </p>
+          </Disclosure>
+        </div>
+      </section>
+
+      <Button asChild size="lg">
+        <Link href={`/forecast?example=${FEATURED_ROOM_ID}`}>Open the example room</Link>
+      </Button>
+    </div>
+  );
+}
