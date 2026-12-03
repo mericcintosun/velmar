@@ -19,6 +19,15 @@ const nextConfig: NextConfig = {
     // Inlined at build time so client components see the same adapter mode as the server.
     ADAPTER_MODE: process.env.ADAPTER_MODE === "real" ? "real" : "fake",
   },
+  // @anchor-lang/core's browser build still references Node's fs (and friends) for IDL
+  // workspace loading, which Velmar never calls. Stub them out of client bundles.
+  webpack: (config, { isServer }) => {
+    if (!isServer) {
+      config.resolve = config.resolve ?? {};
+      config.resolve.fallback = { ...(config.resolve.fallback ?? {}), fs: false, path: false, os: false };
+    }
+    return config;
+  },
 };
 
 export default nextConfig;
