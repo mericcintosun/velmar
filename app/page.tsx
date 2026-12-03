@@ -1,13 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AddressChip } from "@/components/address-chip";
 import { LandingChart, type LandingRoom } from "@/components/landing-chart";
 import { SceneSlot } from "@/components/scene-slot";
 import { EmptyState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { getAdapter } from "@/lib/adapter";
+import { explorerUrl } from "@/lib/config";
 import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
+import devnetProofJson from "@/lib/data/devnet-proof.json";
 import { ALARM_GAP, pct, points, snapshot } from "@/lib/model";
+import { PM_AMM_PROGRAM_ID } from "@/lib/pm-amm";
 import type { Room } from "@/lib/types";
+
+/** Written by `npm run proof` after a full devnet lifecycle; `liveRoomPath` only by a human. */
+interface DevnetProof {
+  market: string | null;
+  createSig: string | null;
+  swapSig: string | null;
+  resolveSig: string | null;
+  claimSig: string | null;
+  ranAt: string | null;
+  liveRoomPath: string | null;
+}
+const devnetProof: DevnetProof = devnetProofJson as DevnetProof;
+const LINK = "inline-flex min-h-11 items-center font-semibold underline underline-offset-4";
 
 export const metadata: Metadata = {
   title: { absolute: "Velmar: will it ship on time?" },
@@ -44,6 +61,22 @@ export default async function Home() {
             <LandingChart rooms={chartRooms} />
           ) : (
             <EmptyState message="No rooms to chart yet. Open one from the workspace." ctaLabel="Forecast a milestone" ctaHref="/forecast" />
+          )}
+          {typeof devnetProof.resolveSig === "string" && devnetProof.resolveSig.length > 0 && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span>
+                The charts above replay sample rooms. A real pm-AMM market on Solana devnet, settled by Velmar&apos;s proof script:{" "}
+                <a href={explorerUrl("tx", devnetProof.resolveSig)} target="_blank" rel="noopener noreferrer" className={LINK}>
+                  view the transaction
+                </a>
+              </span>
+              <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program" tone="block" />
+              {typeof devnetProof.liveRoomPath === "string" && devnetProof.liveRoomPath.startsWith("/forecast/") && (
+                <Link href={devnetProof.liveRoomPath} className={LINK}>
+                  See a live room
+                </Link>
+              )}
+            </p>
           )}
           <Button asChild size="lg">
             <Link href={EXAMPLE_HREF}>Open the example room</Link>
