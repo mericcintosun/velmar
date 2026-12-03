@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, RoomSkeleton } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input } from "@/components/ui/input";
 import { useRoomData } from "@/components/use-room-data";
 import { ConfirmStep, WalletPanel, useBurnerWallet } from "@/components/wallet-panel";
@@ -439,67 +440,7 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
         </Button>
       </div>
 
-      {!onChain && (
-        <p className="max-w-[68ch] rounded-md border border-line p-3 text-sm leading-relaxed">
-          {label} Trades stay in this browser tab.
-          {room.source === "seed" && ` Seed clock frozen at ${fmtTime(SEED_NOW)}; this tab's room clock reads ${fmtTime(end)}.`}
-        </p>
-      )}
-      {noMarket && (
-        <EmptyState message={`${label}. No market is open for this room link yet. Open one from the workspace by pasting this milestone, then share the link it gives you.`} ctaLabel="Open one from the workspace" ctaHref="/forecast">
-          {remembered && (
-            <>
-              <Link href={`/forecast/${roomId}?m=${remembered}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
-                Last market opened from this browser
-              </Link>
-              <Button size="sm" variant="ghost" onClick={forgetMarket}>
-                Forget it
-              </Button>
-            </>
-          )}
-        </EmptyState>
-      )}
-      {hasMarket && marketAddress && (
-        <div className="max-w-[68ch] space-y-1 rounded-md border border-line p-3 text-sm leading-relaxed">
-          <p>
-            {label}. <AddressChip address={marketAddress} label="Market" />
-            {marketEnd !== null ? ` Ends ${fmtTime(marketEnd * 1000)}.` : ""} Prices, balances and trades are read from devnet every{" "}
-            {MARKET_POLL_MS / 1000} seconds while this tab is visible.
-          </p>
-          {market && (
-            <p>
-              <AddressChip address={market.authority} label="Market creator, the only wallet that can settle it:" />{" "}
-              <span className="font-semibold">{isCreator ? "this browser" : "not this browser"}</span>. Anyone can open a market and send its
-              link, so check that the creator is someone on your team.
-            </p>
-          )}
-          <p>
-            <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program:" />
-          </p>
-          {demoMarket && marketEnd !== null && (
-            <p>
-              Short demo market: it ends at {fmtTime(marketEnd * 1000)}, before the milestone&apos;s due date {fmtDay(room.dueOn)}. YES means the
-              milestone closed on GitHub before {fmtTime(marketEnd * 1000)}.
-            </p>
-          )}
-          {!marketLoaded && !data.marketError && !data.mismatch && <p role="status">Reading the market account from devnet...</p>}
-        </div>
-      )}
-      {data.mismatch && (
-        <ErrorState title="Wrong market for this room" message={data.mismatch} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
-          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
-            Open the simulated example room instead
-          </Link>
-        </ErrorState>
-      )}
-      {data.marketError && (
-        <ErrorState title="Devnet market read failed" message={data.marketError} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
-          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
-            Open the simulated example room instead
-          </Link>
-        </ErrorState>
-      )}
-
+      {/* The chart panel is the first thing under the badges, on every screen size. */}
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <section className="min-w-0 space-y-5 rounded-md bg-surface p-5" aria-label="Divergence panel">
           <div className="flex flex-wrap gap-10">
@@ -572,21 +513,22 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                 />
               )}
               {trading && validAmount && (
-                <p className="text-sm text-deep">
-                  {chainYes && chainNo ? (
-                    <>
-                      Estimate from this market&apos;s own reserves on devnet, after the 2% fee: YES: {chainYes.shares.toFixed(1)} shares, price to{" "}
-                      {pct(chainYes.priceAfter)}. NO: {chainNo.shares.toFixed(1)} shares, price to {pct(chainNo.priceAfter)}. The swap refuses to fill
-                      below 95% of this.
-                    </>
-                  ) : (
-                    <>
-                      {hasMarket ? "Estimate from the local pm-AMM curve after the 2% fee, using this room's local liquidity (not the chain's depth): " : ""}
-                      YES: {quote("YES").shares.toFixed(1)} shares, price to {pct(quote("YES").priceAfter)}. NO: {quote("NO").shares.toFixed(1)} shares,
-                      price to {pct(quote("NO").priceAfter)}.
-                    </>
-                  )}
-                </p>
+                <div className="space-y-2 text-sm text-deep">
+                  <p>
+                    {chainYes && chainNo
+                      ? `Estimate: YES: ${chainYes.shares.toFixed(1)} shares, price to ${pct(chainYes.priceAfter)}. NO: ${chainNo.shares.toFixed(1)} shares, price to ${pct(chainNo.priceAfter)}.`
+                      : `Estimate: YES: ${quote("YES").shares.toFixed(1)} shares, price to ${pct(quote("YES").priceAfter)}. NO: ${quote("NO").shares.toFixed(1)} shares, price to ${pct(quote("NO").priceAfter)}.`}
+                  </p>
+                  <Disclosure tone="card" summary="How this estimate is made">
+                    <p>
+                      {chainYes && chainNo
+                        ? "Estimate from this market's own reserves on devnet, after the 2% fee. The swap refuses to fill below 95% of this."
+                        : hasMarket
+                          ? "Estimate from the local pm-AMM curve after the 2% fee, using this room's local liquidity (not the chain's depth)."
+                          : "Estimate from the pm-AMM curve with this room's liquidity and the time left to the due date."}
+                    </p>
+                  </Disclosure>
+                </div>
               )}
               {trading && !validAmount && <p className="text-sm text-deep">Enter between 1 and {MAX_TRADE} mUSDC, within your balance.</p>}
               {hasMarket && <WalletPanel burner={burner} balanceOverride={market?.usdc ?? null} />}
@@ -607,10 +549,10 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
                   <Button size="sm" variant="onCard" onClick={() => void data.checkGithubNow()}>
                     Check GitHub now
                   </Button>
-                  <p className="text-sm text-deep">
-                    {pollWords} A check also re-reads the issues when GitHub&apos;s counts change.
-                    {hasMarket && " The room settles the market by itself. There is no settle button."}
-                  </p>
+                  {hasMarket && <p className="text-sm text-deep">The room settles the market by itself. There is no settle button.</p>}
+                  <Disclosure tone="card" summary="How often this room checks GitHub" className="text-sm">
+                    <p>{pollWords} Each check also reads the issues again when GitHub&apos;s counts change.</p>
+                  </Disclosure>
                 </div>
               )}
               {data.issuesNote && (
@@ -690,6 +632,71 @@ export function RoomView({ roomId, seedRoom, marketAddress = null }: { roomId: s
           </Card>
         </div>
       </div>
+
+      {!onChain && (
+        <p className="max-w-[68ch] rounded-md border border-line p-3 text-sm leading-relaxed">
+          {label} Trades stay in this browser tab.
+          {room.source === "seed" && ` Seed clock frozen at ${fmtTime(SEED_NOW)}; this tab's room clock reads ${fmtTime(end)}.`}
+        </p>
+      )}
+      {noMarket && (
+        <EmptyState message={`${label}. No market is open for this room link yet. Open one from the workspace by pasting this milestone, then share the link it gives you.`} ctaLabel="Open one from the workspace" ctaHref="/forecast">
+          {remembered && (
+            <>
+              <Link href={`/forecast/${roomId}?m=${remembered}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                Last market opened from this browser
+              </Link>
+              <Button size="sm" variant="ghost" onClick={forgetMarket}>
+                Forget it
+              </Button>
+            </>
+          )}
+        </EmptyState>
+      )}
+      {hasMarket && marketAddress && (
+        <div className="max-w-[68ch] space-y-2 rounded-md border border-line p-3 text-sm leading-relaxed">
+          <p>
+            {label}. <AddressChip address={marketAddress} label="Market" />
+            {marketEnd !== null ? ` Ends ${fmtTime(marketEnd * 1000)}.` : ""}
+          </p>
+          {market && (
+            <p>
+              <AddressChip address={market.authority} label="Market creator, the only wallet that can settle it:" />{" "}
+              <span className="font-semibold">{isCreator ? "this browser" : "not this browser"}</span>. Anyone can open a market and send its
+              link, so check that the creator is someone on your team.
+            </p>
+          )}
+          {demoMarket && marketEnd !== null && (
+            <p>
+              Short demo market: it ends at {fmtTime(marketEnd * 1000)}, before the milestone&apos;s due date {fmtDay(room.dueOn)}. YES means the
+              milestone closed on GitHub before {fmtTime(marketEnd * 1000)}.
+            </p>
+          )}
+          {!marketLoaded && !data.marketError && !data.mismatch && <p role="status">Reading the market account from devnet...</p>}
+          <Disclosure summary="Polling and the pm-AMM program">
+            <p>
+              Prices, balances and trades are read from devnet every {MARKET_POLL_MS / 1000} seconds while this tab is visible.
+            </p>
+            <p>
+              <AddressChip address={PM_AMM_PROGRAM_ID} label="pm-AMM program:" />
+            </p>
+          </Disclosure>
+        </div>
+      )}
+      {data.mismatch && (
+        <ErrorState title="Wrong market for this room" message={data.mismatch} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
+      )}
+      {data.marketError && (
+        <ErrorState title="Devnet market read failed" message={data.marketError} retryLabel="Read the market again" onRetry={() => void refreshMarket()}>
+          <Link href={FALLBACK_ROOM_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">
+            Open the simulated example room instead
+          </Link>
+        </ErrorState>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="min-w-0">

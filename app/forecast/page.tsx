@@ -22,19 +22,18 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
   const asOf = Date.parse(SEED_NOW);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-14 px-5 py-14">
-      <div className="space-y-4">
-        <h1 className="text-4xl font-semibold md:text-5xl">Forecast a milestone</h1>
+    <div className="mx-auto max-w-5xl space-y-14 px-5 py-14">
+      <div className="space-y-3">
+        <h1 className="text-4xl font-semibold leading-tight md:text-5xl">Forecast a milestone</h1>
         <p className="max-w-[68ch] text-lg leading-relaxed">
-          One link in, one question out: will this milestone close before its due date? The burndown sets the opening price, the team
-          trades it, GitHub settles it.
+          Paste a public GitHub milestone and Velmar prices the chance it closes before its due date.
         </p>
       </div>
 
       <ForecastWorkspace initialUrl={initialUrl} rooms={rooms} />
 
       <section className="space-y-6" aria-labelledby="rooms-heading">
-        <h2 id="rooms-heading" className="text-3xl font-semibold">
+        <h2 id="rooms-heading" className="text-2xl font-semibold md:text-3xl">
           Rooms already trading
         </h2>
         {rooms.length === 0 && (
