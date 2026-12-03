@@ -1,30 +1,39 @@
 @import "tailwindcss";
 
-/* shadcn-style design tokens. The ONLY place colors live: restyle a project by
-   editing these variables from IDENTITY.md; components never carry hex.
-   TEMPLATE placeholder palette: warm neutral, deliberately NOT the navy ground +
-   teal accent the scaffold rules ban, so a token the scaffold forgets to
-   rewrite cannot reintroduce that look. Every value below is replaced. */
+/* Velmar tokens. Every hex below comes from IDENTITY.md (D20 clayblock).
+   Components never carry a raw hex; they use the utilities generated from
+   these variables (bg-primary, bg-surface, text-on-accent, border-line ...). */
 :root {
-  --background: oklch(0.985 0.004 80);
-  --foreground: oklch(0.2 0.01 60);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.01 60);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.01 60);
-  --primary: oklch(0.45 0.12 40);
-  --primary-foreground: oklch(0.98 0.005 80);
-  --secondary: oklch(0.94 0.008 80);
-  --secondary-foreground: oklch(0.25 0.01 60);
-  --muted: oklch(0.94 0.008 80);
-  --muted-foreground: oklch(0.5 0.01 60);
-  --accent: oklch(0.92 0.02 60);
-  --accent-foreground: oklch(0.2 0.01 60);
-  --destructive: oklch(0.55 0.19 25);
-  --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.88 0.01 80);
-  --input: oklch(0.88 0.01 80);
-  --ring: oklch(0.45 0.12 40);
+  --ground: #a8432f;
+  --surface: #963a28;
+  --deep: #84311f;
+  --line: #c96a55;
+  --ink: #fff4e6;
+  --accent-fill: #ffd98a;
+  --on-accent: #141414;
+  --ok: #c8f0c0;
+  --warn: #ffd98a;
+  --bad: #ffd0c4;
+
+  --background: var(--ground);
+  --foreground: var(--ink);
+  --card: var(--ink);
+  --card-foreground: var(--on-accent);
+  --popover: var(--ink);
+  --popover-foreground: var(--on-accent);
+  --primary: var(--accent-fill);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--surface);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface);
+  --muted-foreground: color-mix(in oklab, var(--ink) 82%, var(--ground));
+  --accent: var(--deep);
+  --accent-foreground: var(--ink);
+  --destructive: var(--bad);
+  --destructive-foreground: var(--on-accent);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--accent-fill);
   --radius: 0.375rem;
 }
 
@@ -48,13 +57,78 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-deep: var(--deep);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+
+  /* RADIUS soft: 0.375rem on every card, panel and control. */
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: var(--radius);
+
+  --font-sans: var(--font-figtree), "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-playfair), Georgia, "Times New Roman", serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+  }
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  ::selection {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+}
+
+/* MOTION M3: scale(0.96) to 1 plus fade, ease-out, 380ms. */
+@keyframes velmar-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.velmar-enter {
+  animation: velmar-enter 380ms ease-out both;
+  transform-origin: 50% 30%;
+}
+
+.velmar-bands > section:nth-child(2) .velmar-enter {
+  animation-delay: 60ms;
+}
+.velmar-bands > section:nth-child(3) .velmar-enter {
+  animation-delay: 120ms;
+}
+.velmar-bands > section:nth-child(4) .velmar-enter {
+  animation-delay: 180ms;
+}
+.velmar-bands > section:nth-child(n + 5) .velmar-enter {
+  animation-delay: 240ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .velmar-enter {
+    animation: none;
+  }
 }
