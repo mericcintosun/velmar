@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640">
+  <rect width="960" height="640" fill="#963a28"/>
+  <rect x="0" y="0" width="960" height="120" fill="#84311f"/>
+  <rect x="70" y="170" width="400" height="300" rx="6" fill="#fff4e6"/>
+  <rect x="100" y="200" width="180" height="22" rx="4" fill="#84311f"/>
+  <rect x="330" y="198" width="110" height="28" rx="6" fill="#a8432f"/>
+  <rect x="348" y="207" width="74" height="10" rx="3" fill="#fff4e6"/>
+  <rect x="100" y="250" width="340" height="14" rx="4" fill="#a8432f"/>
+  <g fill="#c96a55">
+    <rect x="100" y="296" width="300" height="10" rx="4"/>
+    <rect x="100" y="326" width="260" height="10" rx="4"/>
+    <rect x="100" y="356" width="320" height="10" rx="4"/>
+    <rect x="100" y="386" width="230" height="10" rx="4"/>
+  </g>
+  <rect x="100" y="420" width="150" height="24" rx="6" fill="#84311f"/>
+  <path d="M500 320 H600" stroke="#ffd98a" stroke-width="8" stroke-linecap="round"/>
+  <path d="M584 296 L612 320 L584 344" fill="none" stroke="#ffd98a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="760" cy="320" r="150" fill="#ffd98a"/>
+  <circle cx="760" cy="320" r="124" fill="none" stroke="#141414" stroke-width="5" stroke-dasharray="4 8"/>
+  <path d="M700 320 L742 362 L826 270" fill="none" stroke="#141414" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="760" y="420" text-anchor="middle" font-family="Georgia, serif" font-size="26" font-weight="700" fill="#141414">RESOLVED YES</text>
+  <g fill="#fff4e6">
+    <rect x="640" y="520" width="240" height="18" rx="4"/>
+    <rect x="660" y="548" width="200" height="18" rx="4"/>
+    <rect x="680" y="576" width="160" height="18" rx="4"/>
+  </g>
+</svg>
