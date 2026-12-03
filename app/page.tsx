@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { getAdapter } from "@/lib/adapter";
 import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
-import { ALARM_GAP, points, snapshot } from "@/lib/model";
+import { ALARM_GAP, pct, points, snapshot } from "@/lib/model";
 import type { Room } from "@/lib/types";
 
 export const metadata: Metadata = {
@@ -15,6 +15,9 @@ export const metadata: Metadata = {
 
 const asOf = Date.parse(SEED_NOW);
 const CHART_ROOM_IDS = [FEATURED_ROOM_ID, "fernwood-oss--loam--22", "quillstack--quill--9"];
+const EXAMPLE_HREF = `/forecast?example=${FEATURED_ROOM_ID}`;
+const BAND = "velmar-enter mx-auto max-w-5xl space-y-8 px-5 py-16";
+const H2 = "max-w-[34ch] text-3xl font-semibold leading-tight md:text-4xl";
 
 export default async function Home() {
   const rooms = await getAdapter().listRooms();
@@ -32,56 +35,49 @@ export default async function Home() {
     .map((r) => ({ room: r, snap: snapshot(r, asOf) }))
     .sort((a, b) => Math.abs(b.snap.gap) - Math.abs(a.snap.gap));
 
-  const featured = byId.get(FEATURED_ROOM_ID);
-
   return (
     <div className="velmar-bands">
       <section className="bg-ground">
-        <div className="velmar-enter mx-auto max-w-5xl space-y-10 px-5 py-20">
-          <h1 className="max-w-[18ch] text-5xl font-semibold leading-[1.05] md:text-7xl">
-            Will the release ship on time? Ask the team&apos;s money, not the standup.
-          </h1>
-          <SceneSlot
-            n={1}
-            alt="A cream milestone board on a terracotta wall, most issue cards crossed off, a split yellow and cream pennant waiting at the finish post"
-            width={960}
-            height={640}
-            className="rounded-md"
-          />
-        </div>
-      </section>
-
-      <section className="bg-surface">
-        <div className="velmar-enter mx-auto max-w-5xl space-y-8 px-5 py-20">
-          <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Velmar fits a closure rate to the milestone&apos;s closed issues, opens a pm-AMM market at the burndown&apos;s odds, and lets
-            the team&apos;s trades move it.
-          </h2>
+        <div className="velmar-enter mx-auto max-w-5xl space-y-6 px-5 py-10">
+          <h1 className="max-w-[20ch] text-4xl font-semibold leading-[1.05] md:text-6xl">Will the release ship on time?</h1>
           {chartRooms.length > 0 ? (
             <LandingChart rooms={chartRooms} />
           ) : (
             <EmptyState message="No rooms to chart yet. Open one from the workspace." ctaLabel="Forecast a milestone" ctaHref="/forecast" />
           )}
+          <Button asChild size="lg">
+            <Link href={EXAMPLE_HREF}>Open the example room</Link>
+          </Button>
+        </div>
+      </section>
+
+      <section className="bg-surface">
+        <div className={BAND}>
+          <h2 className={H2}>The burndown sets the opening price, and the team&apos;s trades move it.</h2>
+          <SceneSlot n={1} alt="A cream card of falling issue bars on the left, a cream-yellow arrow, and a cream price card with a dashed and a solid line heading to a split yellow and cream pennant" width={1200} height={500} className="rounded-md" />
         </div>
       </section>
 
       <section className="bg-deep">
-        <div className="velmar-enter mx-auto max-w-5xl space-y-8 px-5 py-20">
-          <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            When price and burndown drift {Math.round(ALARM_GAP * 100)} points apart, the engineering manager or open source maintainer hears
-            it this week, not in the last week of the sprint.
+        <div className={BAND}>
+          <h2 className={H2}>
+            A {Math.round(ALARM_GAP * 100)} point gap rings the alarm this week, not in the last one.
           </h2>
           {ladder.length === 0 && (
             <EmptyState message="No rooms are trading right now, so there is no gap to rank." ctaLabel="Open a room" ctaHref="/forecast" />
           )}
-          <ol className="space-y-5" aria-label="Open rooms ranked by gap between burndown and team price">
+          <ol className="space-y-4" aria-label="Open rooms ranked by gap between burndown and team price">
             {ladder.map(({ room, snap }) => (
               <li key={room.id}>
-                <Link href={`/forecast/${room.id}`} className="group block space-y-2">
-                  <span className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold underline-offset-4 group-hover:underline">{room.milestoneTitle}</span>
+                <Link
+                  href={`/forecast/${room.id}`}
+                  className="block space-y-2 rounded-md py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <span className="font-semibold">{room.milestoneTitle}</span>
                     <span className="text-sm">
-                      {snap.alarm ? `alarm, ${points(snap.gap)} points` : `${points(snap.gap)} points apart`}
+                      burndown {pct(snap.model)}, team {pct(snap.market)}
+                      {snap.alarm ? `, alarm at ${points(snap.gap)} points` : `, ${points(snap.gap)} points apart`}
                     </span>
                   </span>
                   <span className="relative block h-3 rounded-md bg-surface">
@@ -96,6 +92,7 @@ export default async function Home() {
                       title="team price"
                     />
                   </span>
+                  <span className="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Open room</span>
                 </Link>
               </li>
             ))}
@@ -105,43 +102,24 @@ export default async function Home() {
       </section>
 
       <section className="bg-ground">
-        <div className="velmar-enter mx-auto max-w-5xl space-y-10 px-5 py-20">
-          <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Teammates join from an invite link and trade devnet play mUSDC from a burner wallet in the browser, so an opinion costs a
-            fraction of a cent in Solana fees.
-          </h2>
-          <SceneSlot
-            n={2}
-            alt="Two phones side by side on a terracotta table, one tapping a cream-yellow YES button and the other a cream NO button, small coins passing between them"
-            width={960}
-            height={640}
-            className="rounded-md"
-          />
+        <div className={BAND}>
+          <h2 className={H2}>Teammates trade play mUSDC from a burner wallet, at a fraction of a cent in fees.</h2>
+          <SceneSlot n={2} alt="Two terracotta phones with cream screens, one with a lit cream-yellow up arrow button and the other a lit black down arrow button, with yellow coins arcing between them" width={960} height={640} className="rounded-md" />
         </div>
       </section>
 
       <section className="bg-surface">
-        <div className="velmar-enter mx-auto max-w-5xl space-y-10 px-5 py-20">
-          <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Close the milestone on GitHub and the market settles itself on Solana at its end time, with nobody pressing a button.
-          </h2>
-          <SceneSlot
-            n={3}
-            alt="A closed milestone card with a full progress bar on the left and a round cream-yellow seal stamped RESOLVED YES on the right"
-            width={960}
-            height={640}
-            className="rounded-md"
-          />
+        <div className={BAND}>
+          <h2 className={H2}>Close the milestone and the market settles itself at its end time.</h2>
+          <SceneSlot n={3} alt="A cream milestone card with every box ticked and a full bar, a cream-yellow arrow to a round yellow seal with a black check mark, and a stack of yellow coins beside it" width={960} height={540} className="rounded-md" />
         </div>
       </section>
 
       <section className="bg-primary text-on-accent">
-        <div className="velmar-enter mx-auto max-w-5xl space-y-8 px-5 py-20">
-          <h2 className="max-w-[26ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Open the {featured ? featured.milestoneTitle : "example"} room and take a side before the standup does.
-          </h2>
+        <div className={BAND}>
+          <h2 className={H2}>Ask the team&apos;s money, not the standup.</h2>
           <Button asChild size="lg" variant="ink">
-            <Link href={`/forecast?example=${FEATURED_ROOM_ID}`}>Open the example room</Link>
+            <Link href={EXAMPLE_HREF}>Open the example room</Link>
           </Button>
         </div>
       </section>

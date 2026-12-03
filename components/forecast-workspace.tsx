@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { SceneSlot } from "@/components/scene-slot";
 import { EmptyState, ErrorState, Skeleton, SkeletonBlock } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ConfirmStep, WalletPanel, useBurnerWallet } from "@/components/wallet-panel";
 import { getAdapter } from "@/lib/adapter";
@@ -246,12 +248,16 @@ export function ForecastWorkspace({ initialUrl, rooms }: { initialUrl: string; r
         </CardContent>
       </Card>
 
-      {phase.kind === "idle" &&
-        (featured ? (
-          <EmptyState message="Nothing loaded yet. Paste a milestone link above, or load the example room." ctaLabel="Load the example" onCta={loadExample} />
-        ) : (
-          <EmptyState message="Nothing loaded yet, and there are no seed examples in this build. Paste a milestone link above." ctaLabel="See how it works" ctaHref="/how" />
-        ))}
+      {phase.kind === "idle" && (
+        <div className="space-y-4">
+          {featured ? (
+            <EmptyState message="Nothing loaded yet. Paste a milestone link, or load the example room." ctaLabel="Load the example" onCta={loadExample} />
+          ) : (
+            <EmptyState message="Nothing loaded yet, and there are no seed examples in this build. Paste a milestone link above." ctaLabel="See how it works" ctaHref="/how" />
+          )}
+          <SceneSlot n={5} alt="An empty cream board with four dashed card slots on a terracotta wall, a cream-yellow chain link hanging above it and a small pennant pinned in the corner" width={720} height={640} className="max-w-sm rounded-md" />
+        </div>
+      )}
       {phase.kind === "loading" && (
         <Skeleton label="Reading the milestone and its issues from GitHub...">
           <SkeletonBlock className="h-56 w-full" />
@@ -351,7 +357,7 @@ function PreviewCard({
       <CardFooter className="flex-wrap gap-3">
         {realLive && !resolved && (
           <label className="flex min-h-11 w-full cursor-pointer items-start gap-3 py-2 text-sm">
-            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-on-accent" checked={demoMarket} onChange={(e) => onDemoMarket(e.target.checked)} />
+            <Checkbox checked={demoMarket} onChange={(e) => onDemoMarket(e.target.checked)} />
             <span>
               Short demo market (ends in {DEMO_MARKET_SECONDS / 60} minutes). The market then ends near {fmtTime(demoEnd)} instead of{" "}
               {fmtDay(room.dueOn)}, and YES means the milestone closed before that end. Needed when the due date is under{" "}

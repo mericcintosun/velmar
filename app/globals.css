@@ -114,21 +114,26 @@
   transform-origin: 50% 30%;
 }
 
-.velmar-bands > section:nth-child(2) .velmar-enter {
-  animation-delay: 60ms;
-}
-.velmar-bands > section:nth-child(3) .velmar-enter {
-  animation-delay: 120ms;
-}
-.velmar-bands > section:nth-child(4) .velmar-enter {
-  animation-delay: 180ms;
-}
-.velmar-bands > section:nth-child(n + 5) .velmar-enter {
-  animation-delay: 240ms;
+/* L5 bands: from band 2 on, the same keyframe runs on the scroll timeline as each band
+   enters the viewport, growing from the left on even bands and from the right on odd ones.
+   Browsers without scroll timelines keep the plain 380ms entrance above. */
+@supports (animation-timeline: view()) {
+  .velmar-bands > section:nth-child(n + 2) .velmar-enter {
+    animation: velmar-enter ease-out both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 70%;
+  }
+  .velmar-bands > section:nth-child(even) .velmar-enter {
+    transform-origin: 0% 50%;
+  }
+  .velmar-bands > section:nth-child(2n + 3) .velmar-enter {
+    transform-origin: 100% 50%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .velmar-enter {
+  .velmar-enter,
+  .velmar-bands > section:nth-child(n + 2) .velmar-enter {
     animation: none;
   }
 }

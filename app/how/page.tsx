@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AddressChip } from "@/components/address-chip";
 import { DevnetProbe } from "@/components/devnet-probe";
+import { SceneSlot } from "@/components/scene-slot";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
 import { getAdapter } from "@/lib/adapter";
 import { GITHUB_DEMO_CREATOR_POLL_MS, GITHUB_FINAL_POLL_MS, GITHUB_POLL_MS } from "@/lib/config";
@@ -33,93 +34,108 @@ export default async function HowPage() {
     ...h,
     q: quoteSwap({ price: 0.5, liquidity: 40, msLeft: h.ms, side: "YES", amount: 20 }),
   }));
+  const first = moves[0];
+  const lastMove = moves[moves.length - 1];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-12 px-5 py-14">
-      <div className="space-y-4">
-        <h1 className="text-4xl font-semibold md:text-5xl">How Velmar prices a deadline</h1>
+    <div className="mx-auto max-w-5xl space-y-12 px-5 py-14">
+      <div className="space-y-3">
+        <h1 className="text-4xl font-semibold leading-tight md:text-5xl">How Velmar prices a deadline</h1>
         <p className="max-w-[68ch] text-lg leading-relaxed">
-          Three pieces, each doing one job: GitHub says what is left, a Poisson model turns that into odds, and a pm-AMM market on Solana
-          lets the people doing the work disagree with the model, in public.
+          GitHub says what is left, a Poisson model turns it into odds, and a pm-AMM market lets the team disagree in public.
         </p>
       </div>
+
+      <SceneSlot n={4} alt="A falling staircase of cream issue blocks on a terracotta wall, its dashed path meeting a split yellow and cream pennant planted on the due date" width={960} height={480} className="rounded-md" />
 
       <div className="grid gap-6 md:grid-cols-2">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>1. The burndown model</CardTitle>
-            <CardDescription>Seeds the opening price and draws the dashed line.</CardDescription>
+            <CardTitle>The burndown model</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm leading-relaxed">
-            <p>
-              Velmar counts the issues closed since the milestone was created and divides by the days elapsed (with half an issue and one
-              day of prior, so a fresh milestone does not read as zero). That rate, lambda, times the days left gives the expected number
-              of closures before the due date. The chance of shipping is the Poisson probability of at least as many closures as there are
-              open issues.
-            </p>
+            <p className="max-w-[68ch]">The closure rate so far and the open issues left give the Poisson chance of closing them all by the due date.</p>
             {room && m && (
               <p className="rounded-md bg-primary p-3">
                 {room.milestoneTitle} on {fmtDay(SEED_NOW)}: {m.closed} closed, {m.remaining} open, lambda {m.lambda.toFixed(2)} a day,{" "}
                 {m.daysLeft.toFixed(1)} days left. Model: {pct(m.probability)}.
               </p>
             )}
+            <Disclosure tone="card" summary="How lambda is computed">
+              <p>
+                Velmar counts the issues closed since the milestone was created and divides by the days elapsed (with half an issue and one
+                day of prior, so a fresh milestone does not read as zero). That rate, lambda, times the days left gives the expected number
+                of closures before the due date. The chance of shipping is the Poisson probability of at least as many closures as there are
+                open issues. It seeds the opening price and draws the dashed line.
+              </p>
+            </Disclosure>
           </CardContent>
         </Card>
 
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>2. Why the pm-AMM</CardTitle>
-            <CardDescription>The market maker built for markets that end on a date.</CardDescription>
+            <CardTitle>Why the pm-AMM</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm leading-relaxed">
-            <p>
-              In a deadline market the information arrives late: the last two days decide most milestones. The pm-AMM scales its liquidity
-              with the square root of the time left, so the pool hands out less depth exactly when insiders know the most. LMSR and a
-              constant-product pool keep the same depth until the end and bleed to whoever closes the last issue.
-            </p>
-            <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <caption className="pb-2 text-left font-semibold">A 20 mUSDC YES buy at 50%, liquidity L = 40</caption>
-              <thead>
-                <tr className="border-b border-line">
-                  <th className="py-1 font-semibold">When</th>
-                  <th className="py-1 font-semibold">Price after</th>
-                  <th className="py-1 font-semibold">Shares</th>
-                </tr>
-              </thead>
-              <tbody>
-                {moves.map((row) => (
-                  <tr key={row.label} className="border-b border-line/40">
-                    <td className="py-1">{row.label}</td>
-                    <td className="py-1">{pct(row.q.priceAfter)}</td>
-                    <td className="py-1">{row.q.shares.toFixed(1)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-            <p className="text-deep">Computed live by lib/pm-amm.ts from the pm-AMM invariant.</p>
+            <p className="max-w-[68ch]">The pm-AMM thins its depth as the due date nears, so the same trade moves the price more when insiders know most.</p>
+            {first && lastMove && (
+              <p className="rounded-md bg-primary p-3">
+                A 20 mUSDC YES buy at 50% moves the price to {pct(first.q.priceAfter)} {first.label} and to {pct(lastMove.q.priceAfter)}{" "}
+                {lastMove.label}.
+              </p>
+            )}
+            <Disclosure tone="card" summary="The price move table and the reasoning">
+              <p>
+                In a deadline market the information arrives late: the last two days decide most milestones. The pm-AMM scales its liquidity
+                with the square root of the time left, so the pool hands out less depth exactly when insiders know the most. LMSR and a
+                constant-product pool keep the same depth until the end and bleed to whoever closes the last issue.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <caption className="pb-2 text-left font-semibold">A 20 mUSDC YES buy at 50%, liquidity L = 40</caption>
+                  <thead>
+                    <tr className="border-b border-deep">
+                      <th scope="col" className="py-1 font-semibold">When</th>
+                      <th scope="col" className="py-1 font-semibold">Price after</th>
+                      <th scope="col" className="py-1 font-semibold">Shares</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {moves.map((row) => (
+                      <tr key={row.label} className="border-b border-line">
+                        <td className="py-1">{row.label}</td>
+                        <td className="py-1">{pct(row.q.priceAfter)}</td>
+                        <td className="py-1">{row.q.shares.toFixed(1)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p>Computed live by lib/pm-amm.ts from the pm-AMM invariant.</p>
+            </Disclosure>
           </CardContent>
         </Card>
 
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>3. Why Solana</CardTitle>
-            <CardDescription>Many tiny trades, one public settlement.</CardDescription>
+            <CardTitle>Why Solana</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm leading-relaxed">
-            <p>
-              A room lives on teammates making dozens of 5 to 20 mUSDC trades from burner wallets opened by an invite link. That loop only
-              works when a trade costs a fraction of a cent and confirms before the standup ends. Settlement is a transaction anyone on the
-              team can audit, not a row in the manager&apos;s spreadsheet.
-            </p>
+            <p className="max-w-[68ch]">A trade costs a fraction of a cent and settlement is a public transaction the whole team can audit.</p>
             <p>
               Markets run on the official pm-AMM program: <AddressChip address={PM_AMM_PROGRAM_ID} tone="card" />
             </p>
-            <p>
-              A small Velmar Anchor program is written to record each room (its milestone, due date, opening model price and the GitHub
-              outcome). It is not deployed or called in this build.
-            </p>
+            <Disclosure tone="card" summary="Why that matters, and the Velmar program">
+              <p>
+                A room lives on teammates making dozens of 5 to 20 mUSDC trades from burner wallets opened by an invite link. That loop only
+                works when a trade costs a fraction of a cent and confirms before the standup ends. Settlement is a transaction anyone on the
+                team can audit, not a row in the manager&apos;s spreadsheet.
+              </p>
+              <p>
+                A small Velmar Anchor program is written to record each room (its milestone, due date, opening model price and the GitHub
+                outcome). It is not deployed or called in this build.
+              </p>
+            </Disclosure>
           </CardContent>
         </Card>
 
@@ -127,7 +143,7 @@ export default async function HowPage() {
       </div>
 
       <section className="space-y-4" aria-labelledby="limits-heading">
-        <h2 id="limits-heading" className="text-3xl font-semibold">
+        <h2 id="limits-heading" className="text-2xl font-semibold md:text-3xl">
           Limits we state up front
         </h2>
         <div className="space-y-3">
