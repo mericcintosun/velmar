@@ -513,3 +513,99 @@ Run the build, look at `/` at 1440 by 900 and 390 wide, try Gap and the crosshai
 
 - **proof, "bigint: Failed to load bindings, pure JS will be used"**: printed by `bigint-buffer` (a dependency of `@solana/spl-token`) when its optional native addon did not compile at `npm install` (its install script runs `node-gyp rebuild || echo`, and the runner has no build toolchain or the compile failed). Not a failed call: the pure JS path gives the same results. `scripts/proof.mjs` now captures that one warning while loading the SDK and records it as a note line in the lifecycle block instead of stderr. Every other warning still passes through.
 - **proof lifecycle (not in the crawl, same root as live trading)**: `requestAirdrop` on https://api.devnet.solana.com answers `410 Gone: The RPC faucet is closed on this cluster`. The fresh proof keypair and every new browser burner therefore start with no SOL for fees. `scripts/proof.mjs` now uses Helius devnet when `NEXT_PUBLIC_HELIUS_API_KEY` is set (the key is never printed; errors are redacted). Until a key is set on the runner and on Vercel, a burner needs SOL sent by hand (https://faucet.solana.com/ or `node scripts/demo-fund.mjs`), and the wallet panel says so in one sentence.
+
+## Phase 6 (first jury fixes: devnet proof, honest build record)
+
+### Goal
+
+Apply the first jury round only: a proof script that can record create, buy NO, resolve and claim on devnet when a funder keypair is supplied, README and SUBMISSION that state only what happened, an honest record of what was built on 3 December, and a chain link on `/` once a proof exists.
+
+### Status
+
+Written by reading and editing files only (Read, Write, Edit, Glob, Grep). Nothing was installed, built, run, tested or sent to devnet in this session. All five slices are written; nothing was cut. No devnet lifecycle has been recorded yet: the `market` and `devnetproof` blocks say "Not run in this build" and `lib/data/devnet-proof.json` ships with nulls, so the landing line stays hidden.
+
+- Slice 1: README Addresses row for `contracts/` now reads "not deployed (not part of the live flow; rooms are pm-AMM markets)"; the README build section names "an optional room registry Anchor program in `contracts/` (unit tests written, not deployed, not used by the live app)".
+- Slice 2: `scripts/proof.mjs` funds a fresh keypair with 0.1 SOL from `PROOF_FUNDER_KEYPAIR` (genesis hash checked first) or makes one airdrop attempt whose failure names the variable; then faucet, `createMarket` (310 s), NO swap, wait for the end plus 10 s on the wall clock and then the devnet block time, `resolveMarket(market, "no")`, account read (`resolved`, raw `winningSide`), `claimWinnings`. Cap 480 s, cap timer no longer `unref`'d, a `stopped` flag keeps a capped run from sending or writing anything more. The lifecycle block is rewritten after every completed step and names the step it stopped at. Only a run with all four signatures writes the README `market` block, the SUBMISSION `devnetproof` block and the JSON (with `liveRoomPath` written back unchanged).
+- Slice 3: README "## Built during the hackathon" moved above "## Bounty" and rewritten (starter template sentence, first and last commit links, batch timestamp sentence, four stages with commit links); SUBMISSION "What was built" starts with the commit line and no longer claims everything was written during the event.
+- Slice 4: `app/page.tsx` band 1 renders one line under the hero chart only when `resolveSig` in `lib/data/devnet-proof.json` is a non-empty string: the transaction link (`explorerUrl("tx", ...)`), the program through `AddressChip` (tone `block`), and "See a live room" only when `liveRoomPath` starts with `/forecast/`.
+- Slice 5: the two "(the default)" parentheticals on fake mode removed (README "How it works", DEMO "What is simulated today"); the quoted simulated label now matches `SIMULATED_MARKET_LABEL`; DEMO seed step 1 mentions the conditional proof link.
+
+### Decisions
+
+- Funder transfer is signed locally and sent with `sendRawTransaction`, so the signature is known even if confirmation times out. An unknown result is never resent: the fresh keypair's balance is read instead. Same rule for `resolveMarket` (the account read decides) and `claimWinnings` (the run stops and says so).
+- Funder file errors use fixed wording plus at most an error code (`ENOENT`), never the path, the file text or a `JSON.parse` message (newer Node versions quote the input in those).
+- A complete record needs all four signatures read from the SDK's answers in that run. A resolve with an unknown result but a resolved account still lets the run claim, but does not count as complete, because there would be no resolve signature to link.
+- The landing line reads "A real pm-AMM market on Solana devnet, settled by Velmar's proof script", not "a real room", because the proof market has no GitHub milestone behind it.
+- SUBMISSION's registry wording inside "What was built" was left as it was (rank 1's SUBMISSION half belongs to the farm).
+- `PROOF_FUNDER_KEYPAIR` is in `.env.example` only; `.farm-live.json` is untouched.
+
+### Failed attempts
+
+None run (no commands available in this session).
+
+### Files changed
+
+New: `lib/data/devnet-proof.json`.
+
+Changed: `scripts/proof.mjs`, `app/page.tsx`, `README.md`, `SUBMISSION.md`, `DEMO.md`, `CLAUDE.md`, `.env.example`, `HANDOFF.md`, `.farm-commits.json`.
+
+### Commands run
+
+None.
+
+### Open questions
+
+1. `winningSide` encoding: the proof's lifecycle block records the raw value after a NO resolve. It must read 2; any other value means `sideFrom` in `lib/adapter/pm-amm-client.ts` is wrong and must be fixed before submitting.
+2. Whether 0.1 SOL covers the fresh keypair's rent and fees for create, swap and claim was not measured. If the run stops at `createMarket` with an insufficient funds error, raise `FUND_SOL` in `scripts/proof.mjs`.
+3. Whether `client.send.claimWinnings` succeeds for a keypair that is both the market authority (liquidity provider) and the NO holder was not checked against the program.
+
+### Next best step
+
+The runner exports `PROOF_FUNDER_KEYPAIR` (devnet keypair, at least 0.2 SOL), runs `npm run proof` with at least 9 minutes, checks `winningSide` reads 2, commits the updated README, SUBMISSION and JSON, and redeploys so the landing line appears. Then the second jury round.
+
+### Manual checklist (human, Phase 6)
+
+1. Create or pick a devnet-only keypair holding at least 0.2 SOL (https://faucet.solana.com/), export `PROOF_FUNDER_KEYPAIR=<path>` locally, run `npm run proof` (allow 9 minutes). Never put the variable on Vercel or in `.farm-live.json`.
+2. Confirm the event start date on the hackathon page (https://hackathons.solana.com/hackathons/perps-and-prediction-markets), and whether the starter template commit (`22533f9`, 2026-12-03 15:05 UTC) predates it. Then add the date to the README "Built during the hackathon" section.
+3. Two-browser live run (DEMO.md "Live devnet variant"), then set `liveRoomPath` in `lib/data/devnet-proof.json` to that room's `/forecast/<id>` path and redeploy.
+4. Report real wallet and trade counts read from the explorer, never estimated.
+5. Decide on the `/how` half of jury rank 5 (see the ledger): `app/how/page.tsx` "Play money only, with position limits" caps each trade, not each wallet, and no assignee block exists in code.
+6. After the redeploy, check `/` at 390 and 1440 wide, with and without a recorded proof.
+
+### Fix ledger (jury round 1)
+
+**Applied or skipped (Phase 6):**
+
+- Rank 1, README row only: applied. `README.md` Addresses row and build section. `fix(jury): mark the room registry as outside the live flow`.
+- Rank 2 with blocker 3 ("pm-AMM bounty şartı çalışan kod istiyor, devnet lifecycle'ı (create, swap, settle, claim) bu build'de bir kez bile koşmamış."): script written, not run. `scripts/proof.mjs`, `README.md` (`market` markers), `SUBMISSION.md` (`devnetproof` markers), `lib/data/devnet-proof.json`, `.env.example`, `CLAUDE.md`. `fix(jury): proof script funds from a devnet keypair and records create, swap, resolve and claim`.
+- Rank 4: applied, except the event start date, which the repo does not record (manual checklist item 2). `README.md`, `SUBMISSION.md`. `fix(jury): state the starter template and commit evidence for hackathon work`.
+- Rank 6: gated on a recorded proof. `app/page.tsx` renders nothing until `resolveSig` is set. `fix(jury): link a recorded devnet settlement under the hero chart`.
+- Demo wording and this ledger: `README.md`, `DEMO.md`, `HANDOFF.md`. `docs: demo wording and jury fix ledger`.
+
+**Handled by the farm:**
+
+- Blocker: "contracts/ altındaki Anchor room registry programı deploy edilmemiş ama SUBMISSION \"What was built\" listesinde ürünün parçası gibi sayılıyor; CHECKS bu satırı KIRMIZI gösteriyor."
+- Blocker: "SUBMISSION stack alanında FILES'ta karşılığı olmayan dosya ve kütüphane isimleri var."
+- Rank 1 (submission-text): "Stack satırından \"pm-amm-helpers.ts\", \"useBurnerWallet.ts\" ve \"Recharts\" isimlerini sil, yerine FILES'taki gerçek adları yaz: \"lib/adapter/pm-amm-client.ts, lib/adapter/real.ts, lib/pm-amm.ts, lib/burner.ts + components/wallet-panel.tsx, d3 + Motion (components/divergence-chart.tsx)\". Açık kaynak listesiyle birebir aynı olsun. Registry cümlesini \"an optional room registry Anchor program in contracts/ (unit tested, not deployed, not used by the live app)\" yap ve README Addresses tablosundaki \"not deployed\" satırına \"not part of the live flow; rooms are pm-AMM markets\" ekle."
+- Rank 3 (deck): "Slayt 7'den \"New developers entering Solana wallets\" ve \"Many small trades per team weekly\" satırlarını sil, yerine \"Example: an open source maintainer with a release milestone due in 3 weeks and 12 open issues\" ve \"Question they ask every Monday: are we still on track?\" yaz. Slayt 2'deki \"Google and JetBrains built internal markets\" satırına kaynak linki ekle ya da \"Large companies have run internal prediction markets\" olarak yumuşat."
+- Rank 5 (submission-text): "\"Why the pm-AMM\" paragrafından sonra şu paragrafı ekle: \"**The obvious objection.** The people who close the issues also trade. Velmar treats the room as a signal, not a payout: it runs on play mUSDC, the alarm fires on the gap, not on anyone's position, and the mainnet plan caps each wallet's position and bars a milestone's assignees from buying NO.\" Aynı metni /how sayfasındaki \"Limits we state up front\" altına da koy."
+  - Note: the `/how` half is not applied in this phase. `app/how/page.tsx` already answers part of it under "Play money only, with position limits", with a cap per trade, not per wallet. Listed in the manual checklist for the builder to decide.
+
+**Left to the builder:** the demo video. No task.
+
+**Could not verify / rebuttals:**
+
+| Judge line | What the repo shows |
+| --- | --- |
+| SDK calls and minimum output in `real.ts` | `lib/adapter/pm-amm-client.ts` calls `send.createMarket`, `send.swap` (with `minOutputMicro`), `send.resolveMarket`, `send.claimWinnings`; `lib/adapter/real.ts:218` computes `minOutRaw`. Code path exists, execution unproven until the proof runs. |
+| No Velmar market on devnet (all three strongest objections) | True today. Addressed by Slice 2, open until the runner's run. |
+| Helius key set on the live deploy | Not verifiable from the repo. |
+| PREDICT faucet call works | Not verifiable; the lifecycle block records its HTTP status. |
+| First commit inside the event window | Start date not recorded; the first commit is a starter template. |
+| Second user through the room link | Not verifiable; human two-browser check. `HANDOFF.md` is in the repo, though the panel's file list lacked it. |
+| Recharts and helper file names | Not in `package.json` or the repo's `SUBMISSION.md`. `d3` is the chart library. The names came from the submission pack. `HANDOFF.md` Mission item 3 mentions `pm-amm-helpers.ts` as an old plan. |
+| Creator tab closed | No keeper: the market stays unsettled until that tab runs again (`app/how/page.tsx:157`, "Resolution depends on the creator's tab, for now"). |
+| Source for the Google and JetBrains claim | Deck only; `SUBMISSION.md` already says "Large companies have run internal prediction markets". |
+| `/how` limits cover insider manipulation | Yes: "slow down and collect on NO" under "Play money only, with position limits" (`app/how/page.tsx:150`). |
+| Insider NO objection (product judge) | Partly answered there; no assignee block exists in code. Not claimed. |
+| Empty burner trading without devnet SOL | It cannot while the public airdrop answers 410 (README, "What the live site runs"). |

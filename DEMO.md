@@ -12,9 +12,9 @@
 
 ## Steps (seed walkthrough, the insurance path)
 
-Works in both modes with no network beyond the page itself. Run `npm run demo:reset` first; a reload of a seed room resets it. Every seed room says "Sample data, simulated market: no devnet transaction." on screen.
+Works in both modes with no network beyond the page itself. Run `npm run demo:reset` first; a reload of a seed room resets it. Every seed room says "Example room with recorded sample history; its trades are priced on the pm-AMM curve in this tab, with no devnet transaction." on screen.
 
-1. **`/`** (`app/page.tsx`): the first screen is the question and the hero chart; click Loam or Quill to redraw it, read the sentence under it. Click "Open the example room".
+1. **`/`** (`app/page.tsx`): the first screen is the question and the hero chart; click Loam or Quill to redraw it, read the sentence under it. If a devnet proof has been recorded, a link to its settlement transaction sits under the chart. Click "Open the example room".
 2. **`/forecast?example=tidepool-labs--harbor--14`** (`app/forecast/page.tsx`): the Harbor milestone is preloaded and the burndown model probability is shown. Click "Open the market at N%", where N is the number on screen. The room is opened (simulated for seed rooms).
 3. **`/forecast/[id]`** (`app/forecast/[id]/page.tsx`): the room opens with the simulated market notice and the frozen seed clock. Click "Copy room link" and say "this is what the team gets".
 4. **Same route:** a teammate buys 20 mUSDC of NO. The team price drops below the burndown model and the divergence alarm shows, with the gap in points on screen.
@@ -43,7 +43,7 @@ Use the numbers on screen when narrating; they come from the data and the pm-AMM
 ## What is simulated today
 
 - **Seed rooms, in both modes:** opening, trades, resolution and claims go through `lib/adapter/fake.ts` with no transaction. Trades stay in the browser tab; a reload drops them. The "Simulate:" buttons stand in for closing issues and the milestone on GitHub; the resolution poller is real code reading the simulated close.
-- **Every room in fake mode (the default):** the same simulated market. A live milestone is still read from GitHub, and the room still resolves itself from GitHub's answer.
+- **Every room in fake mode:** the same simulated market. A live milestone is still read from GitHub, and the room still resolves itself from GitHub's answer.
 - **Live rooms in real mode:** nothing in the market is simulated. The team line and the Transactions list are rebuilt from the market's devnet history. Written against `@pm-amm/sdk` 0.2.0 as installed and not yet run in the browser against devnet; the human check in HANDOFF.md confirms it. Still unverified: the settled side's encoding (`winningSide`, assumed 1 = YES, 2 = NO), and the fixed-point scale of the market's reserves behind the chain quote (`quoteChain`). A quote that fails its guards falls back to the 95% floor, and the screen then says it uses the room's local liquidity, not the chain's depth.
 - **Not done in any mode:** the Velmar registry program (`open_room`, `record_outcome`) is not deployed or called.
 
