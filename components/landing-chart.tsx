@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DivergenceChart } from "@/components/divergence-chart";
 import { Button } from "@/components/ui/button";
-import type { SeriesPoint } from "@/lib/model";
+import { ALARM_GAP, type SeriesPoint } from "@/lib/model";
 
 export interface LandingRoom {
   id: string;
@@ -20,7 +20,7 @@ const pct = (p: number) => `${Math.round(p * 100)}%`;
 function sentence(r: LandingRoom): string {
   const gap = Math.round(Math.abs(r.market - r.model) * 100);
   const lead = `On ${r.title} the burndown gives ${pct(r.model)} and the team's money says ${pct(r.market)}`;
-  if (!r.alarm) return `${lead}: a ${gap}-point gap, inside the 15-point band, so no alarm.`;
+  if (!r.alarm) return `${lead}: a ${gap}-point gap, within the ${Math.round(ALARM_GAP * 100)}-point band, so no alarm.`;
   return r.market < r.model
     ? `${lead}: a ${gap}-point gap, so the alarm is on. Someone knows about a risk the issue count hides.`
     : `${lead}: a ${gap}-point gap, so the alarm is on. The team expects more closures than the rate shows.`;
