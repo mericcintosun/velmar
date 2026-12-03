@@ -1,28 +1,39 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { LandingChart, type LandingRoom } from "@/components/landing-chart";
 import { SceneSlot } from "@/components/scene-slot";
 import { Button } from "@/components/ui/button";
-import { FEATURED_ROOM_ID, getRoom, rooms, SEED_NOW, type Room } from "@/lib/data";
-import { points, snapshot } from "@/lib/model";
+import { getAdapter } from "@/lib/adapter";
+import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
+import { ALARM_GAP, points, snapshot } from "@/lib/model";
+import { BURNER_START_BALANCE } from "@/lib/pm-amm";
+import type { Room } from "@/lib/types";
+
+export const metadata: Metadata = {
+  title: { absolute: "Velmar: will the milestone ship on time?" },
+};
 
 const asOf = Date.parse(SEED_NOW);
+const CHART_ROOM_IDS = [FEATURED_ROOM_ID, "fernwood-oss--loam--22", "quillstack--quill--9"];
 
-const chartRooms: LandingRoom[] = [FEATURED_ROOM_ID, "fernwood-oss--loam--22", "quillstack--quill--9"]
-  .map((id) => getRoom(id))
-  .filter((r): r is Room => r !== undefined)
-  .map((r) => {
-    const s = snapshot(r, asOf);
-    return { id: r.id, title: r.milestoneTitle, repo: r.repo, model: s.model, market: s.market, alarm: s.alarm, series: s.series };
-  });
+export default async function Home() {
+  const rooms = await getAdapter().listRooms();
+  const byId = new Map(rooms.map((r) => [r.id, r] as const));
 
-const ladder = rooms
-  .filter((r) => r.status === "trading")
-  .map((r) => ({ room: r, snap: snapshot(r, asOf) }))
-  .sort((a, b) => Math.abs(b.snap.gap) - Math.abs(a.snap.gap));
+  const chartRooms: LandingRoom[] = CHART_ROOM_IDS.map((id) => byId.get(id))
+    .filter((r): r is Room => r !== undefined)
+    .map((r) => {
+      const s = snapshot(r, asOf);
+      return { id: r.id, title: r.milestoneTitle, repo: r.repo, model: s.model, market: s.market, alarm: s.alarm, series: s.series };
+    });
 
-const featured = getRoom(FEATURED_ROOM_ID);
+  const ladder = rooms
+    .filter((r) => r.status === "trading")
+    .map((r) => ({ room: r, snap: snapshot(r, asOf) }))
+    .sort((a, b) => Math.abs(b.snap.gap) - Math.abs(a.snap.gap));
 
-export default function Home() {
+  const featured = byId.get(FEATURED_ROOM_ID);
+
   return (
     <div className="velmar-bands">
       <section className="bg-ground">
@@ -46,15 +57,22 @@ export default function Home() {
             Velmar fits a closure rate to the milestone&apos;s closed issues, opens a pm-AMM market at the burndown&apos;s odds, and lets
             the team&apos;s trades move it.
           </h2>
-          <LandingChart rooms={chartRooms} />
+          {chartRooms.length > 0 ? (
+            <LandingChart rooms={chartRooms} />
+          ) : (
+            <p className="max-w-[68ch] rounded-md border border-line p-4">No rooms to chart yet. Open one from the workspace.</p>
+          )}
         </div>
       </section>
 
       <section className="bg-deep">
         <div className="velmar-enter mx-auto max-w-5xl space-y-8 px-5 py-20">
           <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            When price and burndown drift 15 points apart, the manager hears it this week, not in the last week of the sprint.
+            When price and burndown drift {Math.round(ALARM_GAP * 100)} points apart, the manager hears it this week, not in the last week of the sprint.
           </h2>
+          {ladder.length === 0 && (
+            <p className="max-w-[68ch] rounded-md border border-line p-4">No rooms are trading right now, so there is no gap to rank.</p>
+          )}
           <ol className="space-y-5" aria-label="Open rooms ranked by gap between burndown and team price">
             {ladder.map(({ room, snap }) => (
               <li key={room.id}>
@@ -88,7 +106,7 @@ export default function Home() {
       <section className="bg-ground">
         <div className="velmar-enter mx-auto max-w-5xl space-y-10 px-5 py-20">
           <h2 className="max-w-[30ch] text-3xl font-semibold leading-tight md:text-5xl">
-            Teammates join from an invite link with a burner wallet and 100 play mUSDC, so a 20 mUSDC opinion costs a fraction of a cent
+            Teammates join from an invite link with a burner wallet and {BURNER_START_BALANCE} play mUSDC, so a 20 mUSDC opinion costs a fraction of a cent
             in Solana fees.
           </h2>
           <SceneSlot

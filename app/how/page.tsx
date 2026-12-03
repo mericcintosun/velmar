@@ -4,12 +4,13 @@ import { DevnetProbe } from "@/components/devnet-probe";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
-import { FEATURED_ROOM_ID, getRoom, SEED_NOW } from "@/lib/data";
+import { getAdapter } from "@/lib/adapter";
+import { FEATURED_ROOM_ID, SEED_NOW } from "@/lib/data";
 import { fmtDay, modelAt, pct } from "@/lib/model";
-import { PM_AMM_PROGRAM_ID, quoteSwap } from "@/lib/pm-amm";
+import { BURNER_START_BALANCE, MAX_TRADE, PM_AMM_PROGRAM_ID, quoteSwap } from "@/lib/pm-amm";
 
 export const metadata: Metadata = {
-  title: "Method | Velmar",
+  title: "Method",
   description: "How Velmar prices a milestone deadline: a Poisson burndown, a pm-AMM market on Solana, and resolution from GitHub.",
 };
 
@@ -20,8 +21,8 @@ const horizons = [
   { label: "1 hour before due", ms: HOUR },
 ];
 
-export default function HowPage() {
-  const room = getRoom(FEATURED_ROOM_ID);
+export default async function HowPage() {
+  const room = await getAdapter().getRoom(FEATURED_ROOM_ID);
   const m = room ? modelAt(room, Date.parse(SEED_NOW)) : null;
   const moves = horizons.map((h) => ({
     ...h,
@@ -39,7 +40,7 @@ export default function HowPage() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-2">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>1. The burndown model</CardTitle>
             <CardDescription>Seeds the opening price and draws the dashed line.</CardDescription>
@@ -60,7 +61,7 @@ export default function HowPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>2. Why the pm-AMM</CardTitle>
             <CardDescription>The market maker built for markets that end on a date.</CardDescription>
@@ -71,6 +72,7 @@ export default function HowPage() {
               with the square root of the time left, so the pool hands out less depth exactly when insiders know the most. LMSR and a
               constant-product pool keep the same depth until the end and bleed to whoever closes the last issue.
             </p>
+            <div className="overflow-x-auto">
             <table className="w-full text-left">
               <caption className="pb-2 text-left font-semibold">A 20 mUSDC YES buy at 50%, liquidity L = 40</caption>
               <thead>
@@ -90,6 +92,7 @@ export default function HowPage() {
                 ))}
               </tbody>
             </table>
+            </div>
             <p className="text-deep">Computed live by lib/pm-amm.ts from the pm-AMM invariant.</p>
           </CardContent>
         </Card>
@@ -123,13 +126,21 @@ export default function HowPage() {
           <Disclosure summary="Play money only, with position limits">
             <p>
               Betting on your own deadline invites an obvious game: slow down and collect on NO. Velmar runs on devnet mUSDC, caps each
-              trade at 50 mUSDC and starts each burner with 100. It is a signal tool for a team, not a payroll bonus.
+              trade at {MAX_TRADE} mUSDC and starts each burner with {BURNER_START_BALANCE}. It is a signal tool for a team, not a payroll
+              bonus.
             </p>
           </Disclosure>
           <Disclosure summary="Resolution depends on the creator's tab, for now">
             <p>
               The creator&apos;s browser polls GitHub and signs resolveMarket. Anyone in the room can press Check GitHub now, but the
               signature still comes from the creator. A mainnet version moves this to a keeper or a multisig.
+            </p>
+          </Disclosure>
+          <Disclosure summary="Market actions are simulated in this build">
+            <p>
+              Opening a market, trades, resolution and claims run through a fake adapter today: the pm-AMM curve prices every trade, but
+              no devnet transaction is sent and trades stay in the browser tab. On seed rooms the issue closes and the milestone close are
+              simulated too; the room still notices the close on its own through the same resolution poll a live room uses.
             </p>
           </Disclosure>
           <Disclosure summary="GitHub's keyless limit is 60 requests an hour">

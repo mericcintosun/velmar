@@ -55,7 +55,7 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
               <ul className="space-y-1 text-deep">
                 {probe.recent.slice(0, 3).map((s) => (
                   <li key={s.signature}>
-                    <a className="underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noreferrer">
+                    <a className="break-all underline underline-offset-2" href={explorerUrl("tx", s.signature)} target="_blank" rel="noreferrer">
                       {s.signature.slice(0, 10)}...
                     </a>{" "}
                     {s.blockTime ? fmtTime(s.blockTime * 1000) : "time unknown"}
@@ -67,7 +67,7 @@ export function DevnetProbe({ repo, milestoneNumber }: { repo?: string; mileston
           </div>
         )}
         {record && (
-          <p className="border-t border-line/50 pt-3">
+          <p className="break-all border-t border-line/50 pt-3">
             {record.source === "mock"
               ? `Velmar room record: ${record.reason}`
               : record.exists

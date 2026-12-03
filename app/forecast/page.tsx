@@ -3,18 +3,20 @@ import Link from "next/link";
 import { ForecastWorkspace } from "@/components/forecast-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getRoom, rooms, SEED_NOW } from "@/lib/data";
+import { getAdapter } from "@/lib/adapter";
+import { SEED_NOW } from "@/lib/data";
 import { milestoneUrlForRoom } from "@/lib/github";
 import { pct, questionFor, snapshot } from "@/lib/model";
 
 export const metadata: Metadata = {
-  title: "Forecast a milestone | Velmar",
+  title: "Forecast a milestone",
   description: "Paste a GitHub milestone, see its burndown probability, and open a pm-AMM room for the team.",
 };
 
 export default async function ForecastPage({ searchParams }: { searchParams: Promise<{ example?: string }> }) {
   const { example } = await searchParams;
-  const exampleRoom = example ? getRoom(example) : undefined;
+  const rooms = await getAdapter().listRooms();
+  const exampleRoom = example ? rooms.find((r) => r.id === example) : undefined;
   const initialUrl = exampleRoom ? milestoneUrlForRoom(exampleRoom) : "";
   const asOf = Date.parse(SEED_NOW);
 
@@ -28,17 +30,22 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
 
-      <ForecastWorkspace initialUrl={initialUrl} />
+      <ForecastWorkspace initialUrl={initialUrl} rooms={rooms} />
 
       <section className="space-y-6" aria-labelledby="rooms-heading">
         <h2 id="rooms-heading" className="text-3xl font-semibold">
           Rooms already trading
         </h2>
+        {rooms.length === 0 && (
+          <p className="max-w-[68ch] rounded-md border border-line p-4">
+            No rooms yet. Paste a milestone link above to open the first one.
+          </p>
+        )}
         <div className="grid gap-4 md:grid-cols-2">
           {rooms.map((r) => {
             const s = snapshot(r, asOf);
             return (
-              <Link key={r.id} href={`/forecast/${r.id}`} className="block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link key={r.id} href={`/forecast/${r.id}`} className="block min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <Card className="h-full transition-colors hover:bg-primary">
                   <CardHeader>
                     <div className="flex flex-wrap gap-2">

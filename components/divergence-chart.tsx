@@ -79,7 +79,8 @@ export function DivergenceChart({ series, drawKey, title, summary }: { series: S
 
   return (
     <figure className="w-full">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={title}>
+      <div className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[32rem]" role="img" aria-label={title}>
         <title>{title}</title>
         <defs>
           <clipPath id={clipId}>
@@ -158,6 +159,7 @@ export function DivergenceChart({ series, drawKey, title, summary }: { series: S
           </g>
         )}
       </svg>
+      </div>
       <figcaption className="sr-only">{summary}</figcaption>
     </figure>
   );
