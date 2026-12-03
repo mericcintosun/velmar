@@ -12,6 +12,9 @@ pub mod velmar {
     use super::*;
 
     /// Registers a room for one milestone. milestone_key = sha256("owner/repo#number").
+    // Intentionally permissionless: anyone can register a milestone, and the PDA is seeded by
+    // milestone_key alone, so the first caller owns that milestone's record and a stranger can
+    // squat it before the team does (fix parked in HANDOFF.md: add the creator to the seeds).
     pub fn open_room(
         ctx: Context<OpenRoom>,
         milestone_key: [u8; 32],
@@ -44,16 +47,14 @@ pub mod velmar {
         Ok(())
     }
 
-    /// Records the GitHub outcome once. YES needs a close time on or before due_ts;
-    /// NO needs due_ts to have passed (or a close time after it).
+    /// Records the GitHub outcome once, as asserted by the creator (no GitHub proof on chain).
+    /// The rule lives in `outcome_allowed`.
     pub fn record_outcome(ctx: Context<RecordOutcome>, outcome_yes: bool, closed_ts: i64) -> Result<()> {
         let room = &mut ctx.accounts.room;
         require!(!room.resolved, VelmarError::AlreadyResolved);
-        if outcome_yes {
-            require!(closed_ts > 0 && closed_ts <= room.due_ts, VelmarError::ClosedLate);
-        } else {
-            let now = Clock::get()?.unix_timestamp;
-            require!(now > room.due_ts || closed_ts > room.due_ts, VelmarError::StillOpen);
+        let now = Clock::get()?.unix_timestamp;
+        if let Err(e) = outcome_allowed(outcome_yes, closed_ts, room.due_ts, now) {
+            return Err(e.into());
         }
         room.resolved = true;
         room.outcome_yes = outcome_yes;
@@ -66,6 +67,34 @@ pub mod velmar {
         });
         Ok(())
     }
+}
+
+/// The outcome rule, pure so it is unit tested without a validator. closed_ts is the GitHub
+/// close time in unix seconds, 0 when the milestone never closed.
+/// - Any non-zero closed_ts must already have happened (closed_ts <= now): a future close time
+///   could otherwise record YES before the close, or NO before the due date.
+/// - YES needs a close on or before due_ts.
+/// - NO needs the due date passed (now > due_ts) and no close on or before due_ts.
+pub fn outcome_allowed(outcome_yes: bool, closed_ts: i64, due_ts: i64, now: i64) -> std::result::Result<(), VelmarError> {
+    if closed_ts < 0 {
+        return Err(VelmarError::BadCloseTime);
+    }
+    if closed_ts != 0 && closed_ts > now {
+        return Err(VelmarError::ClosedInFuture);
+    }
+    if outcome_yes {
+        if closed_ts == 0 || closed_ts > due_ts {
+            return Err(VelmarError::ClosedLate);
+        }
+    } else {
+        if now <= due_ts {
+            return Err(VelmarError::StillOpen);
+        }
+        if closed_ts != 0 && closed_ts <= due_ts {
+            return Err(VelmarError::ClosedOnTime);
+        }
+    }
+    Ok(())
 }
 
 /// Emitted by open_room: the room is opened for a milestone and linked to its pm-AMM market.
@@ -145,4 +174,75 @@ pub enum VelmarError {
     ClosedLate,
     #[msg("A NO outcome needs the due date to have passed")]
     StillOpen,
+    #[msg("The close time is in the future")]
+    ClosedInFuture,
+    #[msg("A NO outcome cannot carry a close on or before the due date")]
+    ClosedOnTime,
+    #[msg("The close time must be 0 (never closed) or a positive unix time")]
+    BadCloseTime,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DUE: i64 = 1_796_000_000;
+    const DAY: i64 = 86_400;
+
+    #[test]
+    fn finding_yes_with_future_close_time_is_rejected() {
+        // Before the fix: now < closed_ts <= due_ts recorded YES before the milestone closed.
+        let now = DUE - 2 * DAY;
+        assert!(matches!(outcome_allowed(true, now + DAY, DUE, now), Err(VelmarError::ClosedInFuture)));
+    }
+
+    #[test]
+    fn finding_no_before_due_with_future_close_time_is_rejected() {
+        // Before the fix: closed_ts > due_ts recorded NO while the due date was still ahead.
+        let now = DUE - 2 * DAY;
+        assert!(matches!(outcome_allowed(false, DUE + DAY, DUE, now), Err(VelmarError::ClosedInFuture)));
+    }
+
+    #[test]
+    fn yes_closed_on_time_in_the_past_is_allowed() {
+        assert!(outcome_allowed(true, DUE - DAY, DUE, DUE - DAY + 60).is_ok());
+        assert!(outcome_allowed(true, DUE, DUE, DUE + DAY).is_ok());
+    }
+
+    #[test]
+    fn yes_closed_after_due_is_rejected() {
+        assert!(matches!(outcome_allowed(true, DUE + 60, DUE, DUE + DAY), Err(VelmarError::ClosedLate)));
+    }
+
+    #[test]
+    fn yes_without_close_time_is_rejected() {
+        assert!(matches!(outcome_allowed(true, 0, DUE, DUE + DAY), Err(VelmarError::ClosedLate)));
+    }
+
+    #[test]
+    fn no_after_due_without_close_is_allowed() {
+        assert!(outcome_allowed(false, 0, DUE, DUE + 1).is_ok());
+    }
+
+    #[test]
+    fn no_after_late_close_is_allowed() {
+        assert!(outcome_allowed(false, DUE + 60, DUE, DUE + DAY).is_ok());
+    }
+
+    #[test]
+    fn no_before_due_without_close_is_rejected() {
+        assert!(matches!(outcome_allowed(false, 0, DUE, DUE - 1), Err(VelmarError::StillOpen)));
+        assert!(matches!(outcome_allowed(false, 0, DUE, DUE), Err(VelmarError::StillOpen)));
+    }
+
+    #[test]
+    fn finding_no_with_on_time_close_is_rejected() {
+        assert!(matches!(outcome_allowed(false, DUE - DAY, DUE, DUE + DAY), Err(VelmarError::ClosedOnTime)));
+    }
+
+    #[test]
+    fn negative_close_time_is_rejected() {
+        assert!(matches!(outcome_allowed(true, -5, DUE, DUE + DAY), Err(VelmarError::BadCloseTime)));
+        assert!(matches!(outcome_allowed(false, -5, DUE, DUE + DAY), Err(VelmarError::BadCloseTime)));
+    }
 }

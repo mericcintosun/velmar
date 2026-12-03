@@ -24,7 +24,13 @@ explorer link.
 | Instruction | Signer | What it does |
 | --- | --- | --- |
 | `open_room(milestone_key, market, due_ts, model_bps)` | creator | Creates PDA `["room", milestone_key]`, stores the pm-AMM market, due date and opening model price |
-| `record_outcome(outcome_yes, closed_ts)` | creator | Writes the GitHub outcome once. YES needs `closed_ts <= due_ts`, NO needs the due date passed |
+| `record_outcome(outcome_yes, closed_ts)` | creator | Writes the GitHub outcome once. Any non-zero `closed_ts` must be in the past; YES needs `closed_ts <= due_ts`; NO needs the due date passed and no close on or before it (`outcome_allowed`, unit tested with `cargo test`) |
+
+## Trust model
+
+- The outcome is asserted by the room's creator. `record_outcome` is creator-only (`has_one = creator`), and nothing on chain proves what GitHub said: the program checks the times against the clock and the due date, not against GitHub.
+- `open_room` is intentionally permissionless and its PDA is seeded by `milestone_key` alone, so whoever registers a milestone first owns its record. A stranger can register a team's milestone before the team does. The parked fix adds the creator to the seeds (and to `readRoomRecord` in `lib/solana.ts`); it changes the PDA, so it waits for approval.
+- The program holds no funds and moves no tokens: no deposits, no withdrawals, no token transfers. It is not deployed in this build.
 
 ## Events
 
